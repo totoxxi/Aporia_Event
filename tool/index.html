@@ -1,0 +1,1652 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Aporia — Experience 01</title>
+<style>
+  :root { --fg:#fff; --dim:rgba(255,255,255,.55); --faint:rgba(255,255,255,.14); --red:#ff3b30; --green:#00ff00; --hud-h:22vh; }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  html,body { width:100%; height:100%; background:#000; color:var(--fg); overflow:hidden;
+    font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size:10.5px; letter-spacing:.1em; text-transform:uppercase; }
+  body.exp { cursor:none; }
+
+  #gl { position:fixed; inset:0; width:100%; height:100%; display:block; touch-action:none; -webkit-user-select:none; user-select:none; }
+  #cam { display:none; }
+
+  /* ---------- Cockpit HUD (top) ---------- */
+  #hudWrap { position:fixed; left:0; right:0; top:0; height:var(--hud-h); min-height:110px; z-index:2;
+    background:rgba(0,0,0,.88); border-bottom:1px solid var(--faint); }
+  #hud { width:100%; height:100%; display:block; }
+  .tag { position:absolute; top:9px; left:14px; color:var(--dim); pointer-events:none; }
+  .legend { position:absolute; top:9px; right:14px; color:var(--dim); pointer-events:none; display:flex; gap:16px; }
+  .legend i { display:inline-block; width:14px; height:2px; vertical-align:middle; margin-right:6px; }
+
+  #status { position:fixed; top:calc(var(--hud-h) + 12px); left:14px; z-index:2; color:var(--dim); pointer-events:none; max-width:60vw; line-height:1.7; }
+  #status.err { color:var(--red); }
+  #intro { position:fixed; inset:var(--hud-h) 0 0 0; z-index:1; display:flex; align-items:center; justify-content:center; text-align:center;
+    pointer-events:none; color:rgba(255,255,255,.7); line-height:2.1; transition:opacity 1.2s; }
+  #intro.gone { opacity:0; }
+
+  /* ---------- Mini histogram (experience, bottom-left) ---------- */
+  #mini { position:fixed; left:18px; bottom:18px; z-index:2; width:168px; height:62px; padding:6px;
+    background:rgba(0,0,0,.34); border:1px solid rgba(255,255,255,.09); border-radius:6px;
+    backdrop-filter:blur(8px); -webkit-backdrop-filter:blur(8px); opacity:.72; pointer-events:none; }
+  #miniC { width:100%; height:100%; display:block; }
+
+  /* ---------- Cockpit panel (bottom-right glass) ---------- */
+  #cockpit { position:fixed; right:18px; bottom:18px; z-index:3; width:300px; max-width:calc(100vw - 36px);
+    max-height:calc(100vh - var(--hud-h) - 36px); overflow:auto;
+    display:flex; flex-direction:column; gap:10px; padding:14px;
+    background:rgba(16,16,16,.46); border:1px solid rgba(255,255,255,.12); border-radius:10px;
+    backdrop-filter:blur(18px) saturate(120%); -webkit-backdrop-filter:blur(18px) saturate(120%);
+    box-shadow:0 10px 40px rgba(0,0,0,.5); }
+  .ck-head { display:flex; justify-content:space-between; align-items:center; color:var(--dim); }
+  .live { width:7px; height:7px; border-radius:50%; background:rgba(255,255,255,.25); transition:background .4s, box-shadow .4s; }
+  .live.on { background:var(--red); box-shadow:0 0 6px var(--red); }
+  .grp { display:flex; flex-direction:column; gap:7px; }
+  .lbl { color:var(--dim); }
+  .seg { display:flex; gap:6px; flex-wrap:wrap; align-items:center; }
+  .row { display:flex; gap:6px; flex-wrap:nowrap; align-items:center; }
+  button, label.btn { flex:1 1 auto; font:inherit; letter-spacing:inherit; text-transform:inherit; color:var(--fg);
+    background:rgba(255,255,255,.04); border:1px solid rgba(255,255,255,.26); border-radius:6px; padding:8px 9px;
+    cursor:pointer; transition:background .25s, color .25s, border-color .25s; user-select:none; text-align:center;
+    display:inline-flex; align-items:center; justify-content:center; gap:7px; white-space:nowrap; }
+  button:hover, label.btn:hover { background:rgba(255,255,255,.12); }
+  button.on, label.btn.on { background:#fff; color:#000; border-color:#fff; }
+  button.primary { background:#fff; color:#000; border-color:#fff; padding:11px; font-weight:600; letter-spacing:.14em; }
+  button.primary:hover { background:#e6e6e6; }
+  .dot { width:6px; height:6px; border-radius:50%; background:rgba(255,255,255,.35); }
+  button.on .dot { background:var(--red); box-shadow:0 0 5px var(--red); animation:breathe 2.4s ease-in-out infinite; }
+  @keyframes breathe { 50% { opacity:.45; } }
+
+  /* synth micro-controls: collapsible, only while the demo synth runs */
+  .synth-ctl { display:grid; grid-template-columns:1fr 1fr; gap:2px 12px; padding-left:9px; border-left:1px solid rgba(255,255,255,.14);
+    max-height:0; opacity:0; overflow:hidden; transition:max-height .45s ease, opacity .45s ease, padding .45s ease; }
+  .synth-ctl.open { max-height:80px; opacity:1; padding-top:2px; padding-bottom:2px; }
+  .mini-sl { display:flex; flex-direction:column; color:rgba(255,255,255,.45); font-size:9px; letter-spacing:.08em; min-width:0; }
+  .mini-sl output { color:rgba(255,255,255,.78); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .mini-sl input[type=range] { margin:5px 0 3px; }
+
+  .sl { display:grid; grid-template-columns:1fr auto; gap:3px 10px; align-items:center; color:rgba(255,255,255,.85); }
+  .sl output { color:var(--dim); font-variant-numeric:tabular-nums; }
+  .sl input, .sl .ends, .sl .meter { grid-column:1 / -1; }
+  .ends { display:flex; justify-content:space-between; color:rgba(255,255,255,.38); font-size:9.5px; }
+  .meter { height:2px; background:rgba(255,255,255,.12); position:relative; overflow:hidden; }
+  .meter i { position:absolute; left:0; top:0; bottom:0; width:0; background:var(--green); }
+  input[type=range] { -webkit-appearance:none; appearance:none; width:100%; height:1px; background:rgba(255,255,255,.4); outline:none; margin:6px 0; }
+  input[type=range]::-webkit-slider-thumb { -webkit-appearance:none; width:11px; height:11px; background:#fff; border-radius:50%; cursor:pointer; }
+  input[type=range]::-moz-range-thumb { width:11px; height:11px; background:#fff; border:0; border-radius:50%; cursor:pointer; }
+  .mini-sl input[type=range]::-webkit-slider-thumb { width:9px; height:9px; }
+  .mini-sl input[type=range]::-moz-range-thumb { width:9px; height:9px; }
+  input[type=file] { display:none; }
+  #handStatus { color:var(--dim); flex:1 1 0; min-width:0; text-align:left; white-space:normal; line-height:1.5; }
+  #handStatus.err { color:var(--red); }
+  #bHand { flex:0 0 74px; }
+
+  /* presets: perfectly uniform 2 × 2 */
+  .presets { display:grid; grid-template-columns:1fr 1fr; grid-auto-rows:1fr; gap:6px; }
+  .presets button { width:100%; min-width:0; padding:9px 4px; font-size:9.5px; letter-spacing:.08em; overflow:hidden; text-overflow:ellipsis; }
+  .hint { color:rgba(255,255,255,.35); font-size:9.5px; line-height:1.6; }
+
+  /* ---------- mode switching ---------- */
+  body.exp #hudWrap, body.exp #cockpit, body.exp #status, body.exp #intro { display:none; }
+  body:not(.exp) #mini { display:none; }
+</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<video id="cam" playsinline muted></video>
+
+<div id="hudWrap">
+  <canvas id="hud"></canvas>
+  <div class="tag">Spectrum / envelope</div>
+  <div class="legend"><span><i style="background:#9a9a9a"></i>Frequency</span><span><i style="background:var(--green)"></i>Envelope</span><span><i style="background:#fff"></i>Playhead</span></div>
+</div>
+<div id="status">idle</div>
+<div id="intro"><div>Experience 01 — Hearing → Sight<br><span style="opacity:.55">Voice · Palm · Hands<br>Choose a sound source in the cockpit</span></div></div>
+
+<div id="mini"><canvas id="miniC"></canvas></div>
+
+<aside id="cockpit">
+  <div class="ck-head"><span>Regia · Experience 01</span><span class="live" id="liveDot"></span></div>
+  <button id="bMode" class="primary">Toggle Experience Mode</button>
+
+  <div class="grp">
+    <div class="lbl">Audio input</div>
+    <div class="seg">
+      <button id="bMic"><span class="dot"></span>Mic</button>
+      <label class="btn" id="bFile" for="audio-file">File</label>
+      <button id="bDemo">Demo synth</button>
+    </div>
+    <div class="synth-ctl" id="synthCtl">
+      <label class="mini-sl">Tempo / density<input type="range" id="sTempo" min="0" max="100" step="1" value="50"><output id="oTempo"></output></label>
+      <label class="mini-sl">Register / scale<input type="range" id="sReg" min="0" max="100" step="1" value="50"><output id="oReg"></output></label>
+    </div>
+    <input type="file" id="audio-file" accept="audio/*">
+  </div>
+
+  <label class="sl">Audio sensitivity <output id="oSens"></output>
+    <input type="range" id="sSens" min="0" max="100" step="1" value="50"></label>
+
+  <label class="sl">Mic gain / distance comp. <output id="oGain"></output>
+    <input type="range" id="sGain" min="0" max="100" step="1" value="60">
+    <span class="meter"><i id="mIn"></i></span>
+  </label>
+
+  <label class="sl">Morph blend <output id="oBlend"></output>
+    <input type="range" id="sBlend" min="0" max="100" step="1" value="25">
+    <span class="ends"><span>Fluid</span><span>Particle</span></span>
+  </label>
+
+  <label class="sl">Morph speed <output id="oMorph"></output>
+    <input type="range" id="sMorph" min="0" max="100" step="1" value="40"></label>
+
+  <label class="sl">Turbulence <output id="oTurb"></output>
+    <input type="range" id="sTurb" min="0" max="100" step="1" value="50"></label>
+
+  <label class="sl">Cell density <output id="oDens"></output>
+    <input type="range" id="sDens" min="0" max="100" step="1" value="45"></label>
+
+  <label class="sl">Smoothing <output id="oSmooth"></output>
+    <input type="range" id="sSmooth" min="0" max="100" step="1" value="60"></label>
+
+  <div class="grp">
+    <div class="lbl">Webcam hand tracking</div>
+    <div class="row"><button id="bHand">Off</button><span id="handStatus">camera off · touch / mouse active</span></div>
+  </div>
+
+  <div class="grp">
+    <div class="lbl">Presets</div>
+    <div class="presets" id="presets">
+      <button data-p="caustic">Caustic Flow</button>
+      <button data-p="cellular">Cellular Web</button>
+      <button data-p="turbulence">High Turbulence</button>
+      <button data-p="quantum">Quantum Field</button>
+    </div>
+  </div>
+
+  <div class="hint">E · experience &nbsp;·&nbsp; Esc / C · cockpit<br>Shift + click · pin a vortex &nbsp;·&nbsp; X · clear pins</div>
+</aside>
+
+<script src="vendor/three.min.js"></script>
+
+<!-- ================================================================== -->
+<!--  GLSL — shared field (fluid pass + particle pass use the same one) -->
+<!-- ================================================================== -->
+<script id="glsl-common" type="x-shader/x-common">
+uniform float u_time;      // wall clock (grain, jitter)
+uniform float u_clock;     // slow drift clock, scaled by Morph Speed
+uniform float u_morph;     // integrated clock: bass + onsets
+uniform float u_flow;      // integrated clock: mids
+uniform float u_bass;
+uniform float u_mid;
+uniform float u_high;
+uniform float u_amp;
+uniform float u_blend;     // 0 = fluid, 1 = particles (eased)
+uniform float u_zoom;      // Cell Density -> topology scale
+uniform float u_turb;      // Turbulence -> warp strength
+uniform vec2  u_extent;    // viewport / min(viewport)
+// interaction: vortices (x, y, strength, radius) + (spin direction, growth, spin phase, -)
+uniform vec4  u_vx[6];
+uniform vec4  u_vx2[6];
+// locked neural pathways (ax, ay, bx, by) + opening strength
+uniform vec4  u_br[6];
+uniform float u_brS[6];
+
+vec3 mod289(vec3 x){ return x - floor(x * (1.0/289.0)) * 289.0; }
+vec2 mod289(vec2 x){ return x - floor(x * (1.0/289.0)) * 289.0; }
+vec3 permute(vec3 x){ return mod289(((x*34.0)+1.0)*x); }
+float snoise(vec2 v){
+  const vec4 C = vec4(0.211324865405187, 0.366025403784439, -0.577350269189626, 0.024390243902439);
+  vec2 i  = floor(v + dot(v, C.yy));
+  vec2 x0 = v - i + dot(i, C.xx);
+  vec2 i1 = (x0.x > x0.y) ? vec2(1.0, 0.0) : vec2(0.0, 1.0);
+  vec4 x12 = x0.xyxy + C.xxzz;
+  x12.xy -= i1;
+  i = mod289(i);
+  vec3 p = permute(permute(i.y + vec3(0.0, i1.y, 1.0)) + i.x + vec3(0.0, i1.x, 1.0));
+  vec3 m = max(0.5 - vec3(dot(x0,x0), dot(x12.xy,x12.xy), dot(x12.zw,x12.zw)), 0.0);
+  m = m*m; m = m*m;
+  vec3 x = 2.0 * fract(p * C.www) - 1.0;
+  vec3 h = abs(x) - 0.5;
+  vec3 ox = floor(x + 0.5);
+  vec3 a0 = x - ox;
+  m *= 1.79284291400159 - 0.85373472095314 * (a0*a0 + h*h);
+  vec3 g;
+  g.x  = a0.x  * x0.x   + h.x  * x0.y;
+  g.yz = a0.yz * x12.xz + h.yz * x12.yw;
+  return 130.0 * dot(m, g);
+}
+const mat2 ROT = mat2(0.80, -0.60, 0.60, 0.80);
+float fbm(vec2 p, int oct){
+  float a = 0.5, s = 0.0;
+  for (int i = 0; i < 7; i++){
+    if (i >= oct) break;
+    s += a * snoise(p);
+    p = ROT * p * 2.03 + 11.7;
+    a *= 0.5;
+  }
+  return s;
+}
+float hash21(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+vec2  hash22(vec2 p){ float n = hash21(p); return vec2(n, hash21(p + n + 19.19)); }
+
+/* ---- vortex swirl: one function shared by fluid, particles AND synapses ----
+   Rotation (twist) + rotating spiral arms. No outward push, so nothing is
+   carved hollow: the opening at the core is the reveal mask below.          */
+vec2 vortexWarp(vec2 uv, out float infl){
+  vec2 acc = vec2(0.0);
+  infl = 0.0;
+  for (int i = 0; i < 6; i++){
+    vec4 v = u_vx[i];
+    if (v.z > 0.002){
+      vec4 v2 = u_vx2[i];
+      vec2  d   = uv - v.xy;
+      float r   = length(d);
+      float sig = v.w;
+      float k   = v.z * exp(-r * r / (sig * sig));
+      float th  = atan(d.y, d.x + 1e-6);
+      float arms = sin(3.0 * th + 9.0 * r / sig - v2.x * v2.z);
+      float ang = v2.x * k * (2.4 + 0.5 * arms);
+      float ca = cos(ang), sa = sin(ang);
+      vec2  rot = vec2(ca * d.x - sa * d.y, sa * d.x + ca * d.y) - d;
+      vec2  tg  = v2.x * vec2(-d.y, d.x) / (r + 1e-4);
+      acc  += rot + tg * (0.028 * k * arms);
+      infl += k;
+    }
+  }
+  return acc;
+}
+
+/* 0 = intact fluid surface, 1 = surface parted open, the synapse network shows through */
+float revealMask(vec2 uv){
+  float rv = 0.0;
+  for (int i = 0; i < 6; i++){
+    vec4 v = u_vx[i];
+    if (v.z > 0.002){
+      vec4 v2 = u_vx2[i];
+      vec2  d   = uv - v.xy;
+      float r   = length(d);
+      float sig = v.w;
+      float th  = atan(d.y, d.x + 1e-6);
+      float arms = 0.5 + 0.5 * sin(3.0 * th + 9.0 * r / sig - v2.x * v2.z);
+      float core = exp(-r * r / (sig * sig * 0.7));
+      rv += min(v.z, 1.0) * v2.y * smoothstep(0.12, 0.85, core * (0.75 + 0.45 * arms));
+    }
+  }
+  for (int i = 0; i < 6; i++){
+    float s = u_brS[i];
+    if (s > 0.002){
+      vec2 a = u_br[i].xy, b = u_br[i].zw;
+      vec2 pa = uv - a, ba = b - a;
+      float h = clamp(dot(pa, ba) / max(dot(ba, ba), 1e-6), 0.0, 1.0);
+      float dd = length(pa - ba * h);
+      rv += s * exp(-dd * dd / 0.0011);                      // a narrow channel along the pathway
+    }
+  }
+  return clamp(rv, 0.0, 1.0);
+}
+
+struct Fld { vec2 q; vec2 r; vec2 w; float f; float infl; };
+
+/* domain-warped fluid topology: p' = p + fBM(p + audio displacement), swirled by the vortices */
+Fld field(vec2 uv, int oct){
+  Fld o;
+  vec2 sw = vortexWarp(uv, o.infl);
+  float ci = clamp(o.infl, 0.0, 1.2);
+  vec2 p  = (uv + sw) * u_zoom + vec2(u_clock * 0.011, -u_clock * 0.007);
+  float M = u_morph, F = u_flow;
+  float tb = u_turb;
+  o.q = vec2(fbm(p * 0.7 + vec2(0.0, M * 0.11), oct),
+             fbm(p * 0.7 + vec2(5.2, 1.3) + vec2(-M * 0.09, M * 0.04), oct));
+  float w1 = (1.1 + 1.6 * u_bass) * (0.35 + 0.65 * tb);
+  o.r = vec2(fbm(p + w1 * o.q + vec2(1.7, 9.2) + vec2(F * 0.13, 0.0), oct),
+             fbm(p + w1 * o.q + vec2(8.3, 2.8) + vec2(0.0, -F * 0.11), oct));
+  float w2 = (0.7 + 2.0 * u_mid) * tb + 0.9 * ci;
+  o.w = p + w2 * o.r;
+  o.f = fbm(o.w + 0.4 * o.q, oct + 1);
+  return o;
+}
+
+float dissolveMask(vec2 uv){
+  float n = clamp(fbm(uv * 1.3 + vec2(u_morph * 0.04, -u_clock * 0.01), 3) * 0.8 + 0.5, 0.0, 1.0);
+  return smoothstep(u_blend - 0.18, u_blend + 0.18, n);
+}
+</script>
+
+<!-- fluid pass: the surface. It parts open under the vortex and refracts the synapse layer below -->
+<script id="vs-fluid" type="x-shader/x-vertex">
+void main(){ gl_Position = vec4(position.xy, 0.0, 1.0); }
+</script>
+<script id="fs-fluid" type="x-shader/x-fragment">
+uniform vec2  u_res;
+uniform float u_cells;
+uniform float u_wCaus;
+uniform float u_wWeb;
+uniform float u_wCell;
+uniform float u_wBody;
+uniform float u_micro;
+uniform float u_fluid;
+uniform sampler2D u_synTex;   // the 3D synapse network, rendered beneath the surface
+
+const vec3 INDIGO = vec3(0.008, 0.016, 0.059);   // #02040F
+const vec3 NAVY   = vec3(0.031, 0.071, 0.173);   // #08122C
+
+vec2 voronoi(vec2 x, float t){
+  vec2 n = floor(x), f = fract(x);
+  float d1 = 8.0, d2 = 8.0;
+  for (int j = -1; j <= 1; j++)
+  for (int i = -1; i <= 1; i++){
+    vec2 g = vec2(float(i), float(j));
+    vec2 o = hash22(n + g);
+    o = 0.5 + 0.45 * sin(t + 6.2831 * o);
+    vec2 r = g + o - f;
+    float d = dot(r, r);
+    if (d < d1){ d2 = d1; d1 = d; } else if (d < d2){ d2 = d; }
+  }
+  return vec2(sqrt(d1), sqrt(d2));
+}
+
+void main(){
+  vec2 uv = (gl_FragCoord.xy - 0.5 * u_res) / min(u_res.x, u_res.y);
+  Fld F = field(uv, 5);
+  float M = u_morph;
+
+  float body = smoothstep(-0.6, 0.75, F.f);
+
+  float rid  = 1.0 - abs(fbm(F.w * 1.6 + F.r * 0.8 + vec2(M * 0.05), 5));
+  float caus = pow(clamp(rid, 0.0, 1.0), mix(5.0, 16.0, u_high));
+
+  float cw   = clamp(u_wCell, 0.0, 1.0);
+  float cs   = u_cells * (1.0 - 0.38 * u_bass * u_wCell);
+  vec2  vdom = mix(F.w, uv * u_zoom * 1.6 + 0.12 * F.r + 0.06 * F.q, 0.9 * cw);
+  vec2  vo   = voronoi(vdom * cs, M * 0.55);
+  float edge = vo.y - vo.x;
+  float thick = mix(0.10, 0.035, u_high) * (1.0 - 0.35 * u_mid) * (1.0 + 0.5 * cw);
+  float web  = 1.0 - smoothstep(0.0, thick, edge);
+  float cellGlow = exp(-vo.x * 3.2);
+
+  float h  = F.f + 0.25 * rid;
+  vec2  gd = vec2(dFdx(h), dFdy(h)) * u_res.y * 0.06 / u_zoom;
+  vec3  n  = normalize(vec3(-gd, 1.0));
+  vec3  L  = normalize(vec3(cos(u_clock * 0.05), 0.3 + 0.6 * sin(u_clock * 0.05), 0.9));
+  float dif = clamp(dot(n, L), 0.0, 1.0);
+  float spc = pow(clamp(dot(reflect(-L, n), vec3(0.0, 0.0, 1.0)), 0.0, 1.0), 28.0);
+
+  float c = body * body * (0.10 + 0.45 * dif) * u_wBody;
+  c += spc * 0.30 * body * u_wBody;
+  c += web * (0.16 + 0.40 * body) * u_wWeb;
+  c += caus * 0.40 * (0.3 + 0.7 * body) * u_wCaus;
+  c += cellGlow * mix(body, 0.6, cw) * (0.06 + 0.24 * u_wCell * (0.4 + u_bass));
+
+  float micro = fbm(F.w * 16.0 + vec2(u_flow * 0.2, -u_flow * 0.17), 3);
+  c += micro * (0.07 * u_high + 0.16 * u_micro) * (0.4 + body);
+
+  float amp = u_amp;
+  float voidMask = smoothstep(-0.35, 0.25, F.f + 0.15 * amp);
+  c *= mix(0.55, 1.0, voidMask);
+  c *= 0.85 + 0.55 * amp;
+  c  = pow(max(c, 0.0), mix(1.25, 0.95, amp));
+  c  = 1.0 - exp(-c * 1.9);
+
+  c *= u_fluid;
+  c *= mix(0.07, 1.0, dissolveMask(uv));
+  c *= 1.0 - 0.35 * smoothstep(0.3, 1.4, dot(uv, uv));
+
+  vec3 col = vec3(c);
+
+  /* ---- the surface parts open; the network lies beneath it ---- */
+  float rv = revealMask(uv);
+  float rim = clamp(F.infl, 0.0, 1.0) * (1.0 - rv);                       // swirling fluid around the opening
+  vec2  suv = gl_FragCoord.xy / u_res;
+  vec2  refr = gd * (0.0025 + 0.006 * rim) * vec2(u_res.y / u_res.x, 1.0); // the surface refracts what lies under it
+  vec3  syn  = texture2D(u_synTex, suv + refr).rgb;
+
+  if (rv > 0.001 || rim > 0.001) {
+    // black → deep midnight indigo → dark navy, only where the surface opens
+    vec3 deep = mix(INDIGO, NAVY, smoothstep(0.35, 1.0, rv)) * smoothstep(0.0, 0.45, rv);
+    col = mix(col, deep, rv * 0.94);
+    col *= 1.0 - 0.25 * rim;                                              // the rim darkens slightly, it never glows
+  }
+  // synapses: crisp in the opening, a faint refracted ghost through the intact surface
+  col += syn * (0.18 + 1.5 * rv);
+
+  float g = hash21(gl_FragCoord.xy + fract(u_time * 0.37) * 317.0) - 0.5;
+  col += g * (0.012 + 0.028 * u_high) * (1.0 - 0.7 * rv);
+
+  gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
+}
+</script>
+
+<!-- particle pass -->
+<script id="vs-particles" type="x-shader/x-vertex">
+attribute float a_rank;
+uniform float u_pr;
+uniform float u_pgain;
+uniform float u_density;
+uniform float u_jitter;
+uniform float u_quantum;
+varying float v_alpha;
+varying float v_crisp;
+
+vec2 vel(vec2 x){
+  return vec2(fbm(x + vec2(0.0, u_flow * 0.05), 3),
+              fbm(x + vec2(7.3, 2.1) - vec2(u_flow * 0.04, 0.0), 3));
+}
+
+void main(){
+  float ph    = position.z;
+  float lifeT = u_flow * (0.05 + 0.05 * ph) + u_clock * 0.02 + ph * 13.0;
+  float life  = fract(lifeT);
+  float cyc   = floor(lifeT);
+  vec2 s   = fract(position.xy + vec2(hash21(vec2(cyc, ph * 91.0)), hash21(vec2(ph * 37.0, cyc))));
+  vec2 uv0 = (s - 0.5) * u_extent * 1.12;
+
+  float L  = mix(0.06, 0.38, u_blend) * (0.6 + 0.8 * u_mid) * (0.4 + 0.6 * u_turb);
+  vec2 p1  = uv0 + vel(uv0 * u_zoom) * L * life * 0.5;
+  vec2 pos = p1  + vel(p1  * u_zoom) * L * life * 0.5;
+
+  float vi;
+  pos += vortexWarp(pos, vi);                       // particles are dragged by the same swirl
+
+  Fld F = field(pos, 4);
+  float body = smoothstep(-0.55, 0.7, F.f);
+  float mask = dissolveMask(pos);
+  float vis  = smoothstep(u_density, u_density - 0.04, a_rank);
+  float a = vis * sin(3.14159265 * life) * (0.18 + 0.82 * body * body) * (1.0 - 0.88 * mask);
+  a *= u_pgain * (0.8 + 0.4 * u_amp);
+  float size  = (1.0 + 1.6 * fract(ph * 7.13)) * (1.0 - 0.3 * u_high) + 1.2 * body * u_blend;
+  float crisp = u_high;
+
+  pos += u_jitter * (0.0035 + 0.006 * u_high) * vec2(sin(u_time * 37.0 + ph * 91.0), cos(u_time * 43.0 + ph * 57.0));
+
+  if (u_quantum > 0.001) {
+    float z     = fract(ph * 7.31 + u_clock * 0.03);
+    float depth = mix(2.8, 0.22, z);
+    vec2  q3    = (hash22(position.xy * 13.1 + 0.37) - 0.5) * u_extent * 2.6;
+    q3 += 0.25 * vel(q3 * 0.6 + ph);
+    vec2  proj  = q3 / depth;
+    float fog   = smoothstep(0.0, 0.18, z) * smoothstep(1.0, 0.86, z);
+    float aQ    = step(a_rank, 0.012) * fog * (0.25 + 0.75 * (1.0 - depth / 2.8)) * (0.7 + 0.5 * u_amp);
+    pos   = mix(pos, proj, u_quantum);
+    a     = mix(a, aQ, u_quantum);
+    size  = mix(size, 0.6 + 8.0 / (depth * depth + 0.18), u_quantum);
+    crisp = mix(crisp, clamp(1.0 - depth * 0.45, 0.0, 1.0), u_quantum);
+  }
+
+  a *= 1.0 - 0.92 * revealMask(pos);               // the opening stays clean: only the network shows there
+
+  v_alpha = a;
+  v_crisp = crisp;
+  if (a < 0.003) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); gl_PointSize = 0.0; return; }
+  gl_PointSize = max(1.0, size * u_pr);
+  gl_Position  = vec4(pos * 2.0 / u_extent, 0.0, 1.0);
+}
+</script>
+<script id="fs-particles" type="x-shader/x-fragment">
+varying float v_alpha;
+varying float v_crisp;
+void main(){
+  float d = length(gl_PointCoord - 0.5);
+  float a = smoothstep(0.5, mix(0.42, 0.18, v_crisp), d) * v_alpha;
+  if (a < 0.002) discard;
+  gl_FragColor = vec4(1.0, 1.0, 1.0, a);
+}
+</script>
+
+<!-- synapse pass: 3D neural web (perspective-projected on the CPU, depth of field + vortex twist on the GPU),
+     rendered into an offscreen target that the fluid surface samples from below -->
+<script id="vs-syn" type="x-shader/x-vertex">
+attribute float a_alpha;
+attribute float a_size;
+attribute float a_hue;
+attribute float a_blur;
+uniform float u_pr;
+varying float v_a;
+varying float v_h;
+varying float v_b;
+void main(){
+  float vi;
+  vec2 p = position.xy + vortexWarp(position.xy, vi);   // the swirl twists the tendrils in real time
+  v_a = a_alpha; v_h = a_hue; v_b = a_blur;
+  gl_PointSize = max(1.0, a_size * u_pr);
+  gl_Position  = vec4(p * 2.0 / u_extent, 0.0, 1.0);
+}
+</script>
+<script id="fs-syn" type="x-shader/x-fragment">
+varying float v_a;
+varying float v_h;
+varying float v_b;
+void main(){
+  vec2  q = gl_PointCoord - 0.5;
+  float d2 = dot(q, q) * 4.0;                              // 0 at centre, 1 at the sprite edge
+  float sharp = mix(4.2, 1.9, v_b);                        // in focus: crisp core; out of focus: soft bokeh
+  float a = exp(-d2 * sharp) * v_a;
+  if (a < 0.003) discard;
+  vec3 c = mix(vec3(0.0, 0.941, 1.0), vec3(0.0, 0.40, 1.0), v_h);   // #00F0FF → #0066FF
+  c = mix(c, vec3(0.85, 1.0, 1.0), exp(-d2 * 14.0) * 0.35 * (1.0 - v_b));
+  gl_FragColor = vec4(c, a);
+}
+</script>
+
+<script>
+(() => {
+  'use strict';
+  const $ = id => document.getElementById(id);
+  const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+  const lerp  = (a, b, t) => a + (b - a) * t;
+  const ease  = (cur, tgt, dt, up, down) => lerp(cur, tgt, 1 - Math.exp(-dt * (tgt > cur ? up : down)));
+  const smooth = (e0, e1, x) => { const t = clamp((x - e0) / (e1 - e0), 0, 1); return t * t * (3 - 2 * t); };
+  const inFrame = (() => { try { return window.self !== window.top; } catch (e) { return true; } })();
+  const GREEN = '#00ff00';
+
+  const statusEl = $('status');
+  function setStatus(msg, isErr) { statusEl.textContent = msg; statusEl.classList.toggle('err', !!isErr); }
+
+  if (typeof THREE === 'undefined') { setStatus('Three.js could not be loaded (needs an internet connection)', true); return; }
+
+  /* =================================================================== *
+   *  CONTROLS — every slider is 0–100, mapped non-linearly
+   * =================================================================== */
+  const SL = {
+    sens:   { id:'sSens',   out:'oSens',   map: v => 0.1 + 3.9 * v * v,       fmt: (n, m) => n + ' · ' + m.toFixed(2) + '×' },
+    gain:   { id:'sGain',   out:'oGain',   map: v => 0.5 * Math.pow(20, v),   fmt: (n, m) => n + ' · ' + m.toFixed(1) + '×' },
+    blend:  { id:'sBlend',  out:'oBlend',  map: v => v,                       fmt: n => n },
+    morph:  { id:'sMorph',  out:'oMorph',  map: v => 0.02 + 6.0 * v * v,      fmt: (n, m) => n + ' · ' + m.toFixed(2) + '×' },
+    turb:   { id:'sTurb',   out:'oTurb',   map: v => 0.05 + 3.0 * v * v,      fmt: n => n },
+    dens:   { id:'sDens',   out:'oDens',   map: v => v,                       fmt: n => n },
+    smooth: { id:'sSmooth', out:'oSmooth', map: v => 0.99 * v,                fmt: (n, m) => m.toFixed(2) }
+  };
+  const P = {};
+  function readSlider(k) {
+    const s = SL[k], n = Math.round(+$(s.id).value);
+    P[k] = s.map(n / 100);
+    $(s.out).textContent = s.fmt(n, P[k]);
+  }
+  Object.keys(SL).forEach(readSlider);
+  const densZoom  = d => 0.5 + 5.2 * d * d;
+  const densCells = d => 1.8 + 2.8 * d * d;
+
+  /* presets: slider positions + a visual personality for the shaders */
+  const STYLE_DEFAULT = { caus: 1.0, web: 1.0, cell: 0.3, body: 1.0, micro: 0.0, fluid: 1.0, jitter: 0.0, quantum: 0.0 };
+  const PRESETS = {
+    caustic:    { sl: { blend:  8, morph: 22, turb: 38, dens: 30, smooth: 80 },
+                  st: { caus: 1.8, web: 0.10, cell: 0.0, body: 1.1, micro: 0.0, fluid: 1.0,  jitter: 0.0, quantum: 0.0 } },
+    cellular:   { sl: { blend:  6, morph: 40, turb: 28, dens: 50, smooth: 62 },
+                  st: { caus: 0.1, web: 2.2, cell: 1.4, body: 0.22, micro: 0.0, fluid: 1.0, jitter: 0.0, quantum: 0.0 } },
+    turbulence: { sl: { blend: 80, morph: 85, turb: 96, dens: 85, smooth: 30 },
+                  st: { caus: 0.7, web: 0.5, cell: 0.2, body: 0.8, micro: 1.0, fluid: 0.9,  jitter: 1.0, quantum: 0.0 } },
+    quantum:    { sl: { blend: 55, morph: 30, turb: 40, dens: 35, smooth: 75 },
+                  st: { caus: 0.6, web: 0.3, cell: 0.0, body: 0.7, micro: 0.0, fluid: 0.12, jitter: 0.0, quantum: 1.0 } }
+  };
+  const ST = Object.assign({}, STYLE_DEFAULT);   // target style
+  const ES = Object.assign({}, STYLE_DEFAULT);   // eased style
+
+  let mode = 'cockpit';
+  const E = { blend: P.blend, ms: P.morph, turb: P.turb, zoom: densZoom(P.dens), cells: densCells(P.dens), sens: P.sens };
+
+  /* =================================================================== *
+   *  THREE.JS — fluid surface + particle swarm (main scene), 3D synapse network (offscreen, beneath)
+   * =================================================================== */
+  const glCanvas = $('gl');
+  const renderer = new THREE.WebGLRenderer({ canvas: glCanvas, antialias: false, alpha: false, powerPreference: 'high-performance' });
+  renderer.setClearColor(0x000000, 1);
+  const scene  = new THREE.Scene();
+  const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+
+  const v4arr = n => Array.from({ length: n }, () => new THREE.Vector4());
+  // offscreen layer for the synapse network: the fluid surface samples it from below
+  const synRT = new THREE.WebGLRenderTarget(4, 4, { minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false, stencilBuffer: false });
+  const U = {
+    u_res:{ value: new THREE.Vector2(1, 1) }, u_extent:{ value: new THREE.Vector2(1, 1) },
+    u_time:{ value: 0 }, u_clock:{ value: 0 }, u_morph:{ value: 0 }, u_flow:{ value: 0 },
+    u_bass:{ value: 0 }, u_mid:{ value: 0 }, u_high:{ value: 0 }, u_amp:{ value: 0 },
+    u_blend:{ value: E.blend }, u_zoom:{ value: E.zoom }, u_turb:{ value: E.turb }, u_cells:{ value: E.cells },
+    u_wCaus:{ value: 1 }, u_wWeb:{ value: 1 }, u_wCell:{ value: 0.3 }, u_wBody:{ value: 1 }, u_micro:{ value: 0 }, u_fluid:{ value: 1 },
+    u_jitter:{ value: 0 }, u_quantum:{ value: 0 },
+    u_vx:{ value: v4arr(6) }, u_vx2:{ value: v4arr(6) },
+    u_br:{ value: v4arr(6) }, u_brS:{ value: new Array(6).fill(0) },
+    u_synTex:{ value: synRT.texture },
+    u_pr:{ value: 1 }, u_pgain:{ value: 0.5 }, u_density:{ value: 0.4 }
+  };
+  const COMMON = $('glsl-common').textContent;
+
+  const fluidMat = new THREE.ShaderMaterial({
+    uniforms: U, vertexShader: $('vs-fluid').textContent, fragmentShader: COMMON + $('fs-fluid').textContent,
+    depthTest: false, depthWrite: false
+  });
+  fluidMat.extensions.derivatives = true;
+  const fluid = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), fluidMat);
+  fluid.frustumCulled = false; fluid.renderOrder = 0;
+  scene.add(fluid);
+
+  const isMobile = /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent);
+  const PMAX = isMobile ? 90000 : 240000;
+  const pGeo = new THREE.BufferGeometry();
+  const seeds = new Float32Array(PMAX * 3), ranks = new Float32Array(PMAX);
+  for (let i = 0; i < PMAX; i++) {
+    seeds[i * 3] = Math.random(); seeds[i * 3 + 1] = Math.random(); seeds[i * 3 + 2] = Math.random();
+    ranks[i] = i / PMAX;
+  }
+  pGeo.setAttribute('position', new THREE.BufferAttribute(seeds, 3));
+  pGeo.setAttribute('a_rank', new THREE.BufferAttribute(ranks, 1));
+  let pCount = PMAX; pGeo.setDrawRange(0, pCount);
+  const pMat = new THREE.ShaderMaterial({
+    uniforms: U, vertexShader: COMMON + $('vs-particles').textContent, fragmentShader: $('fs-particles').textContent,
+    transparent: true, depthTest: false, depthWrite: false, blending: THREE.AdditiveBlending
+  });
+  const points = new THREE.Points(pGeo, pMat);
+  points.frustumCulled = false; points.renderOrder = 1;
+  scene.add(points);
+
+  // synapse network: its own scene, rendered into synRT (never drawn on top of the surface)
+  const synScene = new THREE.Scene();
+  const SMAX = 60000;
+  const synGeo = new THREE.BufferGeometry();
+  const sPos = new Float32Array(SMAX * 3), sA = new Float32Array(SMAX), sSz = new Float32Array(SMAX), sHue = new Float32Array(SMAX), sBl = new Float32Array(SMAX);
+  const mkAttr = (arr, n) => { const a = new THREE.BufferAttribute(arr, n); a.setUsage(THREE.DynamicDrawUsage); return a; };
+  const atPos = mkAttr(sPos, 3), atA = mkAttr(sA, 1), atSz = mkAttr(sSz, 1), atHue = mkAttr(sHue, 1), atBl = mkAttr(sBl, 1);
+  synGeo.setAttribute('position', atPos); synGeo.setAttribute('a_alpha', atA);
+  synGeo.setAttribute('a_size', atSz);    synGeo.setAttribute('a_hue', atHue); synGeo.setAttribute('a_blur', atBl);
+  synGeo.setDrawRange(0, 0);
+  const synMat = new THREE.ShaderMaterial({
+    uniforms: U, vertexShader: COMMON + $('vs-syn').textContent, fragmentShader: $('fs-syn').textContent,
+    transparent: true, depthTest: false, depthWrite: false, blending: THREE.AdditiveBlending
+  });
+  const synPts = new THREE.Points(synGeo, synMat);
+  synPts.frustumCulled = false;
+  synScene.add(synPts);
+
+  let renderScale = isMobile ? 0.7 : 0.85;
+  const tmpV = new THREE.Vector2();
+  let cssMin = 800;
+  function resizeGL() {
+    const pr = Math.min(window.devicePixelRatio || 1, 1.5) * renderScale;
+    if (Math.abs(renderer.getPixelRatio() - pr) > 1e-3) renderer.setPixelRatio(pr);
+    const w = glCanvas.clientWidth, h = glCanvas.clientHeight;
+    cssMin = Math.max(100, Math.min(w, h));
+    renderer.getSize(tmpV);
+    if (tmpV.x !== w || tmpV.y !== h) renderer.setSize(w, h, false);
+    renderer.getDrawingBufferSize(tmpV);
+    U.u_res.value.copy(tmpV);
+    if (synRT.width !== tmpV.x || synRT.height !== tmpV.y) synRT.setSize(tmpV.x, tmpV.y);
+    const m = Math.max(1, Math.min(tmpV.x, tmpV.y));
+    U.u_extent.value.set(tmpV.x / m, tmpV.y / m);
+    U.u_pr.value = renderer.getPixelRatio();
+  }
+
+  /* =================================================================== *
+   *  AUDIO ENGINE
+   *    mic   ─► micGain (0.5–10×) ─► HP 30 Hz ─► compressor ─┬─► meter (pre-AGC level)
+   *                                                          └─► AGC gain (1–40×, auto) ─► limiter ─► analyser
+   *          (never to speakers: no feedback)
+   *    file  ─► analyser + destination
+   *    synth ─► analyser + destination
+   * =================================================================== */
+  const AC = window.AudioContext || window.webkitAudioContext;
+  const FFT = 2048;
+  let audioCtx = null, analyser = null, freqB = null, timeB = null;
+  let micGain = null, micHP = null, comp = null, agcGain = null, limiter = null, meterAn = null, meterBuf = null;
+  let agcVal = 4;
+  let source = 'idle';
+  let micStream = null, micNode = null, fileNode = null, synth = null, fileName = '';
+
+  function ensureCtx() {
+    if (audioCtx) return audioCtx;
+    audioCtx = new AC({ latencyHint: 'interactive' });
+    analyser = audioCtx.createAnalyser();
+    analyser.fftSize = FFT;
+    analyser.smoothingTimeConstant = P.smooth;
+    analyser.minDecibels = -100; analyser.maxDecibels = -25;
+    freqB = new Uint8Array(analyser.frequencyBinCount);
+    timeB = new Uint8Array(analyser.fftSize);
+
+    micGain = audioCtx.createGain(); micGain.gain.value = P.gain;
+    micHP = audioCtx.createBiquadFilter(); micHP.type = 'highpass'; micHP.frequency.value = 30; micHP.Q.value = 0.7;
+    comp = audioCtx.createDynamicsCompressor();
+    comp.threshold.value = -40; comp.knee.value = 20; comp.ratio.value = 6;
+    comp.attack.value = 0.003; comp.release.value = 0.25;
+    meterAn = audioCtx.createAnalyser(); meterAn.fftSize = 1024; meterAn.smoothingTimeConstant = 0;
+    meterBuf = new Float32Array(meterAn.fftSize);
+    agcGain = audioCtx.createGain(); agcGain.gain.value = agcVal;
+    limiter = audioCtx.createDynamicsCompressor();
+    limiter.threshold.value = -3; limiter.knee.value = 0; limiter.ratio.value = 20;
+    limiter.attack.value = 0.001; limiter.release.value = 0.08;
+    micGain.connect(micHP); micHP.connect(comp);
+    comp.connect(meterAn);
+    comp.connect(agcGain); agcGain.connect(limiter); limiter.connect(analyser);
+
+    audioCtx.onstatechange = updateUI;
+    return audioCtx;
+  }
+  const unlock = () => { ensureCtx(); if (audioCtx.state !== 'running') audioCtx.resume().catch(() => {}); };
+  ['pointerdown', 'click', 'keydown', 'touchstart'].forEach(ev => document.addEventListener(ev, unlock, { capture: true, passive: true }));
+
+  function stopSource() {
+    if (synth) { synth.stop(); synth = null; }
+    if (micNode) { try { micNode.disconnect(); } catch (e) {} micNode = null; }
+    if (micStream) { micStream.getTracks().forEach(t => t.stop()); micStream = null; }
+    if (fileNode) { try { fileNode.stop(); } catch (e) {} try { fileNode.disconnect(); } catch (e) {} fileNode = null; }
+    source = 'idle';
+    resetAnalysis();
+    updateUI();
+  }
+
+  async function startMic() {
+    if (source === 'mic') { stopSource(); return; }
+    stopSource(); ensureCtx();
+    const resumeP = audioCtx.resume();
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      setStatus(window.isSecureContext ? 'This browser exposes no microphone API'
+        : 'Microphone needs a secure page: open via https:// or http://localhost', true);
+      return;
+    }
+    setStatus('Requesting microphone…');
+    let stream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false }, video: false });
+    } catch (e) {
+      const n = e && e.name;
+      let msg = 'Microphone error: ' + ((e && e.message) || n);
+      if (n === 'NotAllowedError' || n === 'SecurityError')
+        msg = inFrame ? 'Microphone blocked by the preview frame — open index.html directly in Chrome / Safari / Firefox'
+                      : 'Microphone permission denied — allow it from the address-bar icon and retry';
+      else if (n === 'NotFoundError' || n === 'OverconstrainedError') msg = 'No microphone found';
+      else if (n === 'NotReadableError') msg = 'Microphone is busy in another application';
+      setStatus(msg, true); return;
+    }
+    await resumeP.catch(() => {}); await audioCtx.resume().catch(() => {});
+    micStream = stream;
+    micNode = audioCtx.createMediaStreamSource(stream);
+    micNode.connect(micGain);
+    agcVal = 4; agcGain.gain.setValueAtTime(agcVal, audioCtx.currentTime);
+    source = 'mic'; resetAnalysis(); updateUI();
+  }
+
+  /* dynamic gain normalisation: quiet / distant input is raised slowly, loud input is pulled down fast */
+  const AGC_TARGET = 0.08;
+  function updateAGC(dt) {
+    if (source !== 'mic' || !meterAn) return;
+    if (meterAn.getFloatTimeDomainData) meterAn.getFloatTimeDomainData(meterBuf);
+    else { const b = new Uint8Array(meterAn.fftSize); meterAn.getByteTimeDomainData(b); for (let i = 0; i < b.length; i++) meterBuf[i] = (b[i] - 128) / 128; }
+    let sq = 0; for (let i = 0; i < meterBuf.length; i++) sq += meterBuf[i] * meterBuf[i];
+    const rmsPre = Math.sqrt(sq / meterBuf.length);
+    if (rmsPre > 3e-5) {
+      const desired = clamp(AGC_TARGET / rmsPre, 1, 40);
+      agcVal = ease(agcVal, desired, dt, 0.7, 6.0);
+      agcGain.gain.setTargetAtTime(agcVal, audioCtx.currentTime, 0.05);
+    }
+  }
+
+  function readFile(file) {
+    if (file.arrayBuffer) return file.arrayBuffer();
+    return new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.onerror = rej; fr.readAsArrayBuffer(file); });
+  }
+  function decode(ab) {
+    return new Promise((res, rej) => { const p = audioCtx.decodeAudioData(ab, res, rej); if (p && p.then) p.then(res, rej); });
+  }
+  async function startFile(file) {
+    stopSource(); ensureCtx();
+    const resumeP = audioCtx.resume();
+    setStatus('Decoding ' + file.name + '…');
+    let buf;
+    try { buf = await decode(await readFile(file)); }
+    catch (e) { setStatus('Cannot decode "' + file.name + '" — try MP3, WAV, M4A or OGG', true); return; }
+    await resumeP.catch(() => {}); await audioCtx.resume().catch(() => {});
+    fileNode = audioCtx.createBufferSource();
+    fileNode.buffer = buf; fileNode.loop = true;
+    fileNode.connect(analyser);
+    fileNode.connect(audioCtx.destination);
+    fileNode.start();
+    fileName = file.name;
+    source = 'file'; resetAnalysis(); updateUI();
+  }
+
+  /* =================================================================== *
+   *  IRREGULAR GENERATIVE SYNTH  (+ live Tempo/Density and Register/Scale)
+   * =================================================================== */
+  const synthCtl = { tempo: 0.5, reg: 0.5 };
+  const SCALES = [
+    { n: 'pentatonic', s: [0, 3, 5, 7, 10] },
+    { n: 'aeolian',    s: [0, 2, 3, 5, 7, 8, 10] },
+    { n: 'dorian',     s: [0, 2, 3, 5, 7, 9, 10] },
+    { n: 'lydian',     s: [0, 2, 4, 6, 7, 9, 11] }
+  ];
+  const tempoMul  = () => Math.pow(2, (0.5 - synthCtl.tempo) * 2.2);          // 0 → ~2.1× slower, 100 → ~2.1× faster
+  const scaleOf   = () => SCALES[Math.min(3, Math.floor(synthCtl.reg * 4))];
+  const transpose = () => Math.round((synthCtl.reg - 0.5) * 24);              // ±12 semitones
+
+  function createSynth() {
+    const ctx = audioCtx, R = Math.random;
+    const rr = (a, b) => a + R() * (b - a);
+    const pick = arr => arr[Math.floor(R() * arr.length)];
+    const m2f = m => 440 * Math.pow(2, (m - 69) / 12);
+
+    const master = ctx.createGain(); master.gain.value = 0;
+    master.gain.setTargetAtTime(0.85, ctx.currentTime, 0.5);
+    const glue = ctx.createDynamicsCompressor();
+    glue.threshold.value = -20; glue.knee.value = 12; glue.ratio.value = 3; glue.attack.value = 0.01; glue.release.value = 0.25;
+    const bus = ctx.createGain();
+    bus.connect(glue); glue.connect(master);
+    master.connect(analyser); master.connect(ctx.destination);
+
+    const send = ctx.createGain();
+    const wet = ctx.createGain(); wet.gain.value = 0.32; wet.connect(bus);
+    const fbNodes = [];
+    [[0.37, 0.36, 2600], [0.61, 0.30, 1700]].forEach(([tm, fbv, lp]) => {
+      const d = ctx.createDelay(2), f = ctx.createBiquadFilter(), g = ctx.createGain();
+      d.delayTime.value = tm; f.type = 'lowpass'; f.frequency.value = lp; g.gain.value = fbv;
+      send.connect(d); d.connect(f); f.connect(g); g.connect(d); f.connect(wet);
+      fbNodes.push(g);
+    });
+
+    const nb = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate), nd = nb.getChannelData(0);
+    for (let i = 0; i < nd.length; i++) nd[i] = Math.random() * 2 - 1;
+    const env = (g, t, peak, a, d) => {
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(Math.max(peak, 0.0002), t + a);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + a + d);
+    };
+    function noiseHit(t, freq, q, peak, dur, type) {
+      const n = ctx.createBufferSource(); n.buffer = nb;
+      const f = ctx.createBiquadFilter(); f.type = type || 'bandpass'; f.frequency.value = Math.min(freq, 18000); f.Q.value = q;
+      const g = ctx.createGain(); env(g, t, peak, 0.0015, dur);
+      n.connect(f); f.connect(g); g.connect(bus);
+      if (R() < 0.3) g.connect(send);
+      n.start(t, R() * 1.5); n.stop(t + dur + 0.03);
+    }
+    function blip(t, f0, f1, peak, dur, type) {
+      const o = ctx.createOscillator(), g = ctx.createGain();
+      o.type = type || 'sine';
+      o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(Math.max(f1, 20), t + dur);
+      env(g, t, peak, 0.001, dur);
+      o.connect(g); g.connect(bus); if (R() < 0.25) g.connect(send);
+      o.start(t); o.stop(t + dur + 0.03);
+    }
+
+    const st = { root: 45, pulse: 0.42, density: 0.55, lastSub: m2f(33), lastLead: m2f(69) };
+    const dens  = () => clamp(st.density + (synthCtl.tempo - 0.5) * 0.5, 0.02, 1);
+    const pulse = () => st.pulse * tempoMul();
+    const voices = [];
+
+    voices.push({ fire(t) {                                     // conductor
+      st.pulse = clamp(st.pulse + rr(-0.07, 0.07), 0.24, 0.75);
+      if (R() < 0.12) st.density = rr(0.02, 0.12);
+      else st.density = clamp(st.density + rr(-0.28, 0.28), 0.08, 1);
+      return t + rr(1.5, 4.5);
+    }});
+
+    voices.push({ fire(t) {                                     // evolving pad
+      if (R() < 0.4) st.root = pick([45, 43, 41, 48, 40, 38]);
+      const L = rr(7, 16) * Math.sqrt(tempoMul());
+      const sc = scaleOf().s, r = st.root + transpose();
+      const notes = [r, r + pick(sc.slice(1)), r + 12 + pick(sc), r + 7];
+      const glideIdx = Math.floor(R() * notes.length);
+      notes.forEach((m, k) => [-8, 8].forEach(det => {
+        const o = ctx.createOscillator(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+        o.type = 'sawtooth'; o.detune.value = det + rr(-3, 3);
+        o.frequency.setValueAtTime(m2f(m), t);
+        if (k === glideIdx) o.frequency.exponentialRampToValueAtTime(m2f(m + pick([-2, 2, 3, -5])), t + L * rr(0.4, 0.9));
+        f.type = 'lowpass'; f.Q.value = 0.7;
+        f.frequency.setValueAtTime(rr(300, 600), t);
+        f.frequency.linearRampToValueAtTime(rr(900, 2200), t + L * rr(0.3, 0.6));
+        f.frequency.linearRampToValueAtTime(rr(350, 700), t + L);
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.linearRampToValueAtTime(0.017, t + L * rr(0.25, 0.45));
+        g.gain.linearRampToValueAtTime(0.0001, t + L);
+        o.connect(f); f.connect(g); g.connect(bus); g.connect(send);
+        o.start(t); o.stop(t + L + 0.05);
+      }));
+      return t + L * rr(0.5, 0.8);
+    }});
+
+    voices.push({ fire(t) {                                     // shifting sub-bass pulses
+      if (R() < 0.3 + 0.6 * dens()) {
+        const sc = scaleOf().s;
+        const target = m2f(st.root - 12 + Math.round(transpose() / 2) + pick([0, 0, 0, 7, 5, -5, sc[1]]));
+        const o = ctx.createOscillator(), g = ctx.createGain();
+        const glide = R() < 0.5 ? rr(0.04, 0.5) : 0.005;
+        o.frequency.setValueAtTime(st.lastSub, t); o.frequency.exponentialRampToValueAtTime(target, t + glide);
+        const dur = rr(0.25, 1.6);
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.exponentialRampToValueAtTime(rr(0.25, 0.45), t + rr(0.008, 0.07));
+        g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+        o.connect(g); g.connect(bus); o.start(t); o.stop(t + dur + 0.05);
+        st.lastSub = target;
+        if (R() < 0.45) blip(t, target * rr(3, 5), target, rr(0.4, 0.7), rr(0.08, 0.18));
+        if (R() < 0.2) blip(t + pulse() * rr(0.25, 0.6), target * 2, target, 0.25, 0.22);
+      }
+      return t + pulse() * pick([0.75, 1, 1.5, 2, 2.5, 3, 4]) * rr(0.85, 1.2);
+    }});
+
+    [3, 5, 7].forEach((n, idx) => voices.push({ fire(t) {      // polyrhythm 3:5:7
+      if (R() < 0.15 + 0.75 * dens()) {
+        const acc = R() < 0.2 ? 1 : 0.5, tr = Math.pow(2, transpose() / 24);
+        if (idx === 0)      noiseHit(t, rr(7000, 11000) * tr, 1.5, 0.09 * acc, rr(0.02, 0.06), 'highpass');
+        else if (idx === 1) blip(t, rr(1800, 2600) * tr, rr(900, 1300) * tr, 0.06 * acc, rr(0.015, 0.04), 'triangle');
+        else                noiseHit(t, rr(900, 1900) * tr, 6, 0.12 * acc, rr(0.03, 0.09));
+      }
+      return t + (pulse() * 4 / n) * rr(0.92, 1.08);
+    }}));
+
+    voices.push({ fire(t) {                                     // micro-percussive glitches
+      if (R() < 0.35 + 0.5 * dens()) {
+        const n = 3 + Math.floor(R() * 12), a = rr(0.8, 1.2), fBase = rr(600, 9000) * Math.pow(2, transpose() / 24), kind = Math.floor(R() * 3);
+        let tt = t, step = rr(0.008, 0.045);
+        for (let i = 0; i < n; i++) {
+          const v = rr(0.03, 0.09);
+          if (kind === 0)      noiseHit(tt, fBase * rr(0.7, 1.4), 10, v, 0.006);
+          else if (kind === 1) blip(tt, fBase * rr(0.8, 1.2), fBase * rr(0.2, 2.5), v * 0.8, rr(0.008, 0.025), 'square');
+          else                 blip(tt, rr(2000, 8000), rr(200, 800), v, 0.012, 'sawtooth');
+          tt += step; step = clamp(step * a, 0.004, 0.12);
+        }
+      }
+      return t + rr(0.7, 5.5) * tempoMul() / (0.4 + dens());
+    }});
+
+    voices.push({ fire(t) {                                     // gliding FM bells
+      if (R() < 0.35 + 0.35 * dens()) {
+        const sc = scaleOf().s, span = 1 + Math.round(synthCtl.reg * 1.5);
+        const midi = Math.min(96, st.root + transpose() + 24 + pick(sc) + 12 * Math.floor(R() * span));
+        const target = m2f(midi);
+        const dur = rr(0.6, 2.8), glide = R() < 0.6 ? rr(0.05, 0.9) : 0.002, ratio = pick([2, 3.5, 1.5, 2.76]);
+        const o = ctx.createOscillator(), m = ctx.createOscillator(), mg = ctx.createGain(), g = ctx.createGain();
+        o.frequency.setValueAtTime(st.lastLead, t); o.frequency.exponentialRampToValueAtTime(target, t + glide);
+        m.frequency.setValueAtTime(st.lastLead * ratio, t); m.frequency.exponentialRampToValueAtTime(target * ratio, t + glide);
+        mg.gain.setValueAtTime(target * rr(0.3, 1.2), t); mg.gain.exponentialRampToValueAtTime(target * 0.05, t + dur);
+        m.connect(mg); mg.connect(o.frequency);
+        env(g, t, rr(0.03, 0.06), 0.01, dur);
+        o.connect(g); g.connect(bus); g.connect(send);
+        o.start(t); m.start(t); o.stop(t + dur + 0.05); m.stop(t + dur + 0.05);
+        st.lastLead = target;
+      }
+      return t + rr(0.35, 3.8) * tempoMul();
+    }});
+
+    const t0 = ctx.currentTime + 0.1;
+    voices.forEach((v, i) => { v.next = i < 2 ? t0 : t0 + rr(0, 0.6); });
+    const timer = setInterval(() => {
+      const horizon = ctx.currentTime + 0.2;
+      for (const v of voices) {
+        let guard = 0;
+        while (v.next < horizon && guard++ < 64) v.next = v.fire(Math.max(v.next, ctx.currentTime + 0.01));
+      }
+    }, 25);
+
+    return { stop() {
+      clearInterval(timer);
+      master.gain.cancelScheduledValues(ctx.currentTime); master.gain.setTargetAtTime(0, ctx.currentTime, 0.08);
+      setTimeout(() => { try { master.disconnect(); fbNodes.forEach(g => g.disconnect()); } catch (e) {} }, 800);
+    } };
+  }
+  async function startDemo() {
+    if (source === 'demo') { stopSource(); return; }
+    stopSource(); ensureCtx();
+    await audioCtx.resume().catch(() => {});
+    synth = createSynth();
+    source = 'demo'; resetAnalysis(); updateUI();
+  }
+  function readSynthCtl() {
+    synthCtl.tempo = +$('sTempo').value / 100;
+    synthCtl.reg   = +$('sReg').value / 100;
+    const tv = synthCtl.tempo;
+    $('oTempo').textContent = (1 / tempoMul()).toFixed(2) + '× · ' + (tv < 0.33 ? 'sparse' : tv < 0.67 ? 'flowing' : 'dense');
+    const tr = transpose();
+    $('oReg').textContent = (tr > 0 ? '+' : '') + tr + ' st · ' + scaleOf().n;
+  }
+  $('sTempo').addEventListener('input', readSynthCtl);
+  $('sReg').addEventListener('input', readSynthCtl);
+  readSynthCtl();
+
+  /* =================================================================== *
+   *  ANALYSIS
+   * =================================================================== */
+  const BANDS = { bass:[20,150], mid:[150,2500], high:[2500,16000] };
+  const adaptive = {};
+  let energyAvg = 0, lastOnset = 0, onsets = [];
+  function resetAnalysis() {
+    ['bass','mid','high','amp'].forEach(k => adaptive[k] = { floor: 0.3, peak: 0.5, minRange: 0.16 });
+    energyAvg = 0; lastOnset = 0; onsets = [];
+  }
+  resetAnalysis();
+
+  function bandAvg(lo, hi) {
+    const binHz = audioCtx.sampleRate / FFT;
+    const a = Math.max(1, Math.floor(lo / binHz)), b = Math.min(freqB.length - 1, Math.ceil(hi / binHz));
+    let s = 0; for (let i = a; i <= b; i++) s += freqB[i];
+    return s / ((b - a + 1) * 255);
+  }
+  function adapt(s, v, dt) {
+    s.floor += (v - s.floor) * (1 - Math.exp(-dt * (v < s.floor ? 3.0 : 0.05)));
+    if (v > s.peak) s.peak = v; else s.peak += (v - s.peak) * (1 - Math.exp(-dt * 0.12));
+    return clamp((v - s.floor) / Math.max(s.peak - s.floor, s.minRange), 0, 1);
+  }
+
+  const S   = { bass:0, mid:0, high:0, amp:0 };
+  const raw = { bass:0, mid:0, high:0, amp:0 };
+  const EASE = { bass:[4.0, 1.2], mid:[6.0, 2.0], high:[9.0, 3.0], amp:[5.0, 1.5] };
+  let impulse = 0, morph = 0, flow = 0, clock = 0, inputDb = -Infinity, peakLin = 0, envVal = 0, live = false, onsetRate = 0;
+
+  function analyse(dt, now) {
+    live = !!audioCtx && source !== 'idle' && audioCtx.state === 'running';
+    if (live) {
+      updateAGC(dt);
+      analyser.getByteFrequencyData(freqB);
+      analyser.getByteTimeDomainData(timeB);
+      let sq = 0, pk = 0;
+      for (let i = 0; i < timeB.length; i++) { const v = (timeB[i] - 128) / 128; sq += v * v; const a = Math.abs(v); if (a > pk) pk = a; }
+      const rms = Math.sqrt(sq / timeB.length);
+      peakLin = pk;
+      inputDb = 20 * Math.log10(rms + 1e-9);
+
+      const sensV = +$('sSens').value / 100;
+      const gateDb = -52 - 24 * sensV;
+      const presence = clamp((inputDb - gateDb) / 22, 0, 1);
+      raw.bass = adapt(adaptive.bass, bandAvg(...BANDS.bass), dt) * presence;
+      raw.mid  = adapt(adaptive.mid,  bandAvg(...BANDS.mid),  dt) * presence;
+      raw.high = adapt(adaptive.high, bandAvg(...BANDS.high), dt) * presence;
+      raw.amp  = adapt(adaptive.amp, clamp((inputDb + 60) / 60, 0, 1), dt) * presence;
+      for (const k in raw) raw[k] = clamp(raw[k] * E.sens, 0, 1);
+
+      const e = rms * rms;
+      if (e > energyAvg * 2.2 && e > 2e-5 && now - lastOnset > 120) {
+        lastOnset = now; onsets.push(now); impulse = Math.min(1.6, impulse + 0.8 * Math.min(E.sens, 1.5));
+      }
+      energyAvg += (e - energyAvg) * (1 - Math.exp(-dt * 3.0));
+    } else {
+      raw.bass = raw.mid = raw.high = raw.amp = 0; peakLin = 0; inputDb = -Infinity;
+    }
+    while (onsets.length && now - onsets[0] > 4000) onsets.shift();
+    onsetRate = ease(onsetRate, onsets.length / 4, dt, 2, 0.6);
+
+    for (const k in S) S[k] = ease(S[k], raw[k], dt, EASE[k][0], EASE[k][1]);
+    impulse *= Math.exp(-dt * 1.8);
+
+    const envT = live ? clamp((20 * Math.log10(peakLin + 1e-6) + 54) / 54, 0, 1) : 0;
+    envVal = envT > envVal ? envT : envVal + (envT - envVal) * (1 - Math.exp(-dt * 12));
+
+    clock += dt * E.ms;
+    morph += dt * E.ms * (0.05 + 0.6 * S.bass + 0.35 * impulse);
+    flow  += dt * E.ms * (0.06 + 0.9 * S.mid);
+  }
+
+  /* =================================================================== *
+   *  VORTEX + 3D SYNAPTIC NETWORK
+   *  Every contact (finger, pen, mouse press, tracked hand, pinned node)
+   *  spins a vortex in the fluid surface. The core of the vortex parts the
+   *  surface and reveals a 3D neural web living beneath it. The same GLSL
+   *  swirl that moves the fluid twists the tendrils. When two contacts come
+   *  within BRIDGE_RANGE, 3D tendrils reach out from both, snap together and
+   *  open a narrow channel through the surface along the pathway.
+   * =================================================================== */
+  const BRIDGE_RANGE = 0.75;           // view units (1.0 = the short side of the screen)
+  const BRIDGE_FULL  = 0.48;           // closer than this the pathway completes and snaps shut
+  const MAX_NODES = 6, MAX_BRIDGES = 8, FOCAL = 1.5, TREE_SCALE = 1.55;
+  const nodes = new Map(), bridges = new Map();
+  let pinCount = 0, nodeCounter = 0;
+
+  function mulberry(a) { return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+  function makeTree3D(seed) {
+    const R = mulberry(seed), rr = (a, b) => a + R() * (b - a);
+    const SEG = 0.011, branches = [], junctions = [];
+    const rv = () => { const z = rr(-1, 1), t = rr(0, Math.PI * 2), s = Math.sqrt(1 - z * z); return [s * Math.cos(t), s * Math.sin(t), z]; };
+    const norm = v => { const l = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0] / l, v[1] / l, v[2] / l]; };
+    function grow(p, dir, len, depth, start) {
+      const pts = [p[0], p[1], p[2]];
+      let c = p.slice(), d = 0;
+      const n = Math.max(2, Math.round(len / SEG));
+      for (let i = 0; i < n; i++) {
+        const j = rv();
+        dir = norm([dir[0] + j[0] * 0.42, dir[1] + j[1] * 0.42, dir[2] + j[2] * 0.34]);
+        c = [c[0] + dir[0] * SEG, c[1] + dir[1] * SEG, c[2] + dir[2] * SEG]; d += SEG;
+        pts.push(c[0], c[1], c[2]);
+        if (depth < 3 && branches.length < 60 && i > 1 && R() < 0.15 - depth * 0.03) {
+          junctions.push({ x: c[0], y: c[1], z: c[2], abs: start + d, depth, tip: false });
+          const k = rv();
+          grow(c, norm([dir[0] + k[0] * 1.1, dir[1] + k[1] * 1.1, dir[2] + k[2] * 0.9]), len * rr(0.4, 0.62), depth + 1, start + d);
+        }
+      }
+      junctions.push({ x: c[0], y: c[1], z: c[2], abs: start + d, depth: depth + 1, tip: true });
+      branches.push({ pts: new Float32Array(pts), start, total: d, depth, phase: R(), speed: rr(0.5, 1.1) });
+    }
+    const k = 6 + Math.floor(R() * 3);
+    for (let i = 0; i < k; i++) { const v = rv(); grow([0, 0, 0], norm([v[0], v[1], v[2] * 0.7]), rr(0.12, 0.23), 0, 0); }
+    let reach = 0; branches.forEach(b => { reach = Math.max(reach, b.start + b.total); });
+    return { branches, junctions, reach, SEG };
+  }
+
+  function touchNode(id, ux, uy, now, kind, amp) {
+    let n = nodes.get(id);
+    if (!n) {
+      if (nodes.size >= MAX_NODES) {
+        let weakest = null; nodes.forEach(m => { if (!m.active && (!weakest || m.s < weakest.s)) weakest = m; });
+        if (!weakest) return; nodes.delete(weakest.id);
+      }
+      n = { id, kind, x: ux, y: uy, tx: ux, ty: uy, vx: 0, vy: 0, s: 0, g: 0, amp: 1, active: true, pinned: kind === 'pin',
+            tree: makeTree3D((Math.random() * 1e9) | 0), phase: Math.random() * 10, spin: Math.random() * 6.283,
+            dir: (nodeCounter++ % 2) ? 1 : -1, lastT: now };
+      nodes.set(id, n);
+    } else {
+      const dts = Math.max(0.008, (now - n.lastT) / 1000);
+      n.vx = lerp(n.vx, clamp((ux - n.tx) / dts, -3, 3), 0.35);
+      n.vy = lerp(n.vy, clamp((uy - n.ty) / dts, -3, 3), 0.35);
+    }
+    n.tx = ux; n.ty = uy; n.active = true; n.last = now; n.lastT = now; n.amp = amp == null ? 1 : amp;
+  }
+  function releaseNode(id) { const n = nodes.get(id); if (n && !n.pinned) n.active = false; }
+
+  function updateSynapses(dt, now) {
+    nodes.forEach(n => {
+      if (n.kind === 'hand' && now - n.last > 400) n.active = false;
+      n.x = ease(n.x, n.tx, dt, 14, 14); n.y = ease(n.y, n.ty, dt, 14, 14);
+      n.vx *= Math.exp(-dt * 3); n.vy *= Math.exp(-dt * 3);
+      const spd = Math.min(Math.hypot(n.vx, n.vy), 2);
+      n.s = ease(n.s, n.active ? n.amp * (0.85 + 0.3 * spd) : 0, dt, 3.5, 1.3);
+      n.g = ease(n.g, n.active ? 1 : 0, dt, 1.4, 0.9);
+      n.spin = (n.spin + dt * (2.6 + 5.0 * spd)) % (Math.PI * 2);     // high-speed spiral; dragging spins it faster
+      if (!n.active && n.s < 0.01 && n.g < 0.02) nodes.delete(n.id);
+    });
+    const list = [...nodes.values()].filter(n => n.s > 0.02);
+    const seen = new Set();
+    for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) {
+      const a = list[i], b = list[j];
+      const key = a.id < b.id ? a.id + '|' + b.id : b.id + '|' + a.id;
+      const d = Math.hypot(a.x - b.x, a.y - b.y);
+      const target = smooth(BRIDGE_RANGE, BRIDGE_FULL, d) * clamp(Math.min(a.s, b.s) / 0.8, 0, 1) * Math.min(a.g, b.g);
+      let br = bridges.get(key);
+      if (!br) { if (target < 0.01) continue; br = { key, b: 0, lock: 0, seed: Math.random() * 10 }; bridges.set(key, br); }
+      const A = a.id < b.id ? a : b, B = a.id < b.id ? b : a;
+      br.ax = A.x; br.ay = A.y; br.bx = B.x; br.by = B.y;
+      br.b = ease(br.b, target, dt, 1.3, 1.1);
+      seen.add(key);
+    }
+    bridges.forEach((br, key) => {
+      if (!seen.has(key)) br.b = ease(br.b, 0, dt, 1, 1.6);
+      br.lock = ease(br.lock, smooth(0.78, 0.86, br.b), dt, 7, 2.5);   // the snap: fast in, slower release
+      if (br.b < 0.005 && !seen.has(key)) bridges.delete(key);
+    });
+  }
+
+  let PX = 0, PY = 0, PZ = 0, PP = 1, lastSynCount = 0;
+  const dof = z => clamp((Math.abs(z) - 0.06) / 0.28, 0, 1) * 0.8;   // gentle depth of field: only the deepest parts soften
+  function buildSynapseGeometry(time) {
+    let k = 0;
+    const step = Math.max(0.0024, 2.0 / cssMin);
+    const push = (x, y, a, size, hue, blur) => {
+      if (k >= SMAX || a < 0.004) return;
+      sPos[k * 3] = x; sPos[k * 3 + 1] = y; sPos[k * 3 + 2] = 0;
+      sA[k] = Math.min(a, 1.3); sSz[k] = size; sHue[k] = hue; sBl[k] = blur; k++;
+    };
+
+    // ---- neural clusters: 3D dendrite trees, slowly rotating, perspective + depth of field ----
+    nodes.forEach(n => {
+      if (n.s < 0.005) return;
+      const T = n.tree;
+      const R = n.g * T.reach * (1 + 0.12 * S.bass + 0.2 * impulse);
+      const bright = Math.min(n.s, 1.2) * (0.95 + 0.3 * S.amp + 0.6 * impulse);
+      const ay = time * 0.16 + n.phase, ax = 0.45 * Math.sin(time * 0.11 + n.phase * 1.7);
+      const ca = Math.cos(ay), sa = Math.sin(ay), cb = Math.cos(ax), sb = Math.sin(ax);
+      const wob = 0.003 + 0.005 * S.high;
+      const proj = (x, y, z, rel, ph) => {
+        const w = wob * rel;                                       // organic noise displacement, stronger toward the tips
+        x += w * Math.sin(time * 1.9 + ph * 31.0);
+        y += w * Math.sin(time * 1.6 + ph * 27.0 + 1.3);
+        z += w * Math.sin(time * 1.3 + ph * 23.0 + 2.1);
+        const x1 = ca * x + sa * z, z1 = -sa * x + ca * z;
+        const y2 = cb * y - sb * z1, z2 = sb * y + cb * z1;
+        PP = FOCAL / (FOCAL - z2); PX = n.x + x1 * PP * TREE_SCALE; PY = n.y + y2 * PP * TREE_SCALE; PZ = z2;
+      };
+      for (const br of T.branches) {
+        if (br.start >= R) continue;
+        const pts = br.pts, nSeg = pts.length / 3 - 1;
+        const sparkPos = ((time * br.speed * (0.22 + 0.5 * S.mid) + br.phase) % 1) * T.reach;
+        for (let d = 0; d <= br.total; d += step) {
+          const abs = br.start + d;
+          if (abs > R) break;
+          const fi = d / T.SEG; let i = Math.floor(fi); if (i >= nSeg) i = nSeg - 1;
+          const f = Math.min(1, fi - i), i3 = i * 3;
+          const x = pts[i3] + (pts[i3 + 3] - pts[i3]) * f;
+          const y = pts[i3 + 1] + (pts[i3 + 4] - pts[i3 + 1]) * f;
+          const z = pts[i3 + 2] + (pts[i3 + 5] - pts[i3 + 2]) * f;
+          const rel = abs / T.reach;
+          proj(x, y, z, rel, abs + br.phase);
+          const blur = dof(PZ);
+          const tip = clamp((R - abs) / 0.03, 0, 1);
+          const sd = (abs - sparkPos) / 0.014, spark = Math.exp(-sd * sd);
+          const a = bright * ((1 - 0.45 * rel) * tip * (br.depth ? 0.8 : 1) * 0.9 + spark * 0.9) * PP * PP / (1 + 1.2 * blur);
+          push(PX, PY, a, (3.0 - 0.4 * br.depth) * (1 + 0.9 * spark) * PP * (1 + 1.3 * blur), clamp(0.45 - PZ * 2.2 + 0.25 * rel, 0, 1), blur);
+        }
+      }
+      for (const j of T.junctions) {                             // glowing junction knots
+        if (j.abs > R) continue;
+        const rel = j.abs / T.reach;
+        proj(j.x, j.y, j.z, rel, j.abs);
+        const blur = dof(PZ);
+        const a = bright * (j.tip ? 0.5 : 0.95) * (0.85 + 0.3 * Math.sin(time * 2.3 + j.abs * 40)) * PP * PP / (1 + 1.2 * blur);
+        push(PX, PY, a, (j.tip ? 3.4 : 6.0 - 0.7 * j.depth) * PP * (1 + 1.3 * blur) * (1 + 0.5 * impulse), clamp(0.3 - PZ * 2.0, 0, 1), blur);
+      }
+      push(n.x, n.y, bright * 0.95, 7 + 4 * impulse, 0.0, 0.0);   // soma
+    });
+
+    // ---- pathways: 3D tendrils reach out from both clusters, meet, snap and tighten ----
+    const brs = [...bridges.values()].filter(b => b.b > 0.01).sort((p, q) => q.b - p.b).slice(0, MAX_BRIDGES);
+    for (const br of brs) {
+      const dx = br.bx - br.ax, dy = br.by - br.ay, L = Math.hypot(dx, dy) || 1e-4;
+      const nx = -dy / L, ny = dx / L, mx = (br.ax + br.bx) / 2, my = (br.ay + br.by) / 2;
+      const lock = br.lock;
+      const reach = Math.min(0.5, 0.5 * br.b / 0.8);
+      const samples = Math.max(8, Math.ceil(L / step));
+      for (let t = 0; t < 5; t++) {
+        const ph = br.seed + t * 1.7;
+        const amp = L * (0.22 - 0.18 * lock) * (0.6 + 0.4 * Math.sin(time * 0.7 + ph));
+        const o1 = amp * Math.sin(time * (0.9 + 0.2 * t) + ph), o2 = amp * Math.sin(time * (1.1 + 0.15 * t) + ph * 1.3 + 2.0);
+        const z1 = amp * 0.9 * Math.sin(time * 0.8 + ph * 2.0), z2 = amp * 0.9 * Math.sin(time * 0.95 + ph * 2.6 + 1.0);
+        const p1x = br.ax + dx * 0.33 + nx * o1, p1y = br.ay + dy * 0.33 + ny * o1;
+        const p2x = br.ax + dx * 0.66 + nx * o2, p2y = br.ay + dy * 0.66 + ny * o2;
+        const pA = (time * 0.42 * (1 + S.mid) + ph * 0.13) % 1;
+        for (let i = 0; i <= samples; i++) {
+          const u = i / samples, end = Math.min(u, 1 - u);
+          if (end > reach && lock < 0.02) continue;
+          const v = 1 - u, b0 = v * v * v, b1 = 3 * v * v * u, b2 = 3 * v * u * u, b3 = u * u * u;
+          let x = b0 * br.ax + b1 * p1x + b2 * p2x + b3 * br.bx;
+          let y = b0 * br.ay + b1 * p1y + b2 * p2y + b3 * br.by;
+          const z = b1 * z1 + b2 * z2;
+          const crackle = Math.sin(time * 13 + u * 60 + ph) * 0.003 * (1 - lock) * (1 + S.high);
+          x += nx * crackle; y += ny * crackle;
+          const persp = FOCAL / (FOCAL - z);
+          const sx = mx + (x - mx) * persp, sy = my + (y - my) * persp;
+          const blur = dof(z);
+          const tip = lock > 0.02 ? 1 : clamp((reach - end) / 0.05, 0, 1);
+          const d1 = (u - pA) / 0.018, d2 = (u - (1 - pA)) / 0.018;
+          const pulse = lock * (Math.exp(-d1 * d1) + Math.exp(-d2 * d2));
+          const a = (Math.min(1, br.b * 1.6) * (0.5 + 0.45 * lock) * tip * (0.8 + 0.4 * impulse) + pulse * 0.9) * persp * persp / (1 + 1.2 * blur);
+          push(sx, sy, a, (2.4 + 2.0 * pulse + 0.4 * lock) * persp * (1 + 1.3 * blur), clamp(0.15 + 0.7 * Math.abs(u - 0.5) - z * 1.5, 0, 1), blur);
+        }
+      }
+    }
+
+    synGeo.setDrawRange(0, k); lastSynCount = k;
+    [atPos, atA, atSz, atHue, atBl].forEach(at => { at.updateRange.offset = 0; at.updateRange.count = k * at.itemSize; at.needsUpdate = true; });
+
+    // ---- vortex + pathway-channel uniforms (shared by fluid, particles and synapses) ----
+    const v1 = U.u_vx.value, v2 = U.u_vx2.value; let vi = 0;
+    nodes.forEach(n => {
+      if (vi < 6 && n.s > 0.005) { v1[vi].set(n.x, n.y, Math.min(n.s, 1.3) * (0.9 + 0.25 * impulse), 0.10 + 0.17 * n.g); v2[vi].set(n.dir, n.g, n.spin, 0); vi++; }
+    });
+    for (; vi < 6; vi++) { v1[vi].set(0, 0, 0, 1); v2[vi].set(1, 0, 0, 0); }
+    const bu = U.u_br.value, bs = U.u_brS.value;
+    for (let i = 0; i < 6; i++) {
+      const br = brs[i];
+      if (br) { bu[i].set(br.ax, br.ay, br.bx, br.by); bs[i] = Math.min(1, br.b) * br.lock; }
+      else { bu[i].set(0, 0, 0, 0); bs[i] = 0; }
+    }
+    return k;
+  }
+
+  window.__aporia = () => ({ nodes: nodes.size, bridges: [...bridges.values()].map(b => +b.b.toFixed(2)), locks: [...bridges.values()].map(b => +b.lock.toFixed(2)), points: lastSynCount });   // console diagnostics for the regia
+
+  /* ---- input: multi-touch, mouse / pen, pins, MediaPipe hands ---- */
+  const HAS_TOUCH = 'ontouchstart' in window;
+  function clientToView(cx, cy) {
+    const ext = U.u_extent.value;
+    return [(cx / window.innerWidth - 0.5) * ext.x, (0.5 - cy / window.innerHeight) * ext.y];
+  }
+  function togglePin(ux, uy) {
+    let hit = null;
+    nodes.forEach(n => { if (n.pinned && n.active && Math.hypot(n.x - ux, n.y - uy) < 0.06) hit = n; });
+    if (hit) { hit.pinned = false; hit.active = false; }
+    else touchNode('pin' + (pinCount++), ux, uy, performance.now(), 'pin', 1);
+  }
+  const heldPointers = new Set();
+  glCanvas.addEventListener('pointerdown', e => {
+    if (e.pointerType === 'touch' && HAS_TOUCH) return;          // handled by touch events (multi-finger)
+    const [ux, uy] = clientToView(e.clientX, e.clientY);
+    if (e.shiftKey) { togglePin(ux, uy); return; }
+    heldPointers.add(e.pointerId);
+    try { glCanvas.setPointerCapture(e.pointerId); } catch (err) {}
+    touchNode('p' + e.pointerId, ux, uy, performance.now(), 'pointer', 1);
+  });
+  glCanvas.addEventListener('pointermove', e => {
+    if (e.pointerType === 'touch' && HAS_TOUCH) return;
+    if (!heldPointers.has(e.pointerId)) return;
+    const [ux, uy] = clientToView(e.clientX, e.clientY);
+    touchNode('p' + e.pointerId, ux, uy, performance.now(), 'pointer', 1);
+  });
+  const endPointer = e => { if (heldPointers.delete(e.pointerId)) releaseNode('p' + e.pointerId); };
+  window.addEventListener('pointerup', endPointer);
+  window.addEventListener('pointercancel', endPointer);
+
+  function onTouches(e) {
+    const now = performance.now();
+    for (const t of e.touches) { const [ux, uy] = clientToView(t.clientX, t.clientY); touchNode('t' + t.identifier, ux, uy, now, 'touch', 1); }
+  }
+  glCanvas.addEventListener('touchstart', e => { e.preventDefault(); onTouches(e); }, { passive: false });
+  glCanvas.addEventListener('touchmove',  e => { e.preventDefault(); onTouches(e); }, { passive: false });
+  const onTouchEnd = e => { for (const t of e.changedTouches) releaseNode('t' + t.identifier); };
+  glCanvas.addEventListener('touchend', onTouchEnd);
+  glCanvas.addEventListener('touchcancel', onTouchEnd);
+
+  // MediaPipe hands → synaptic nodes
+  const MP_BASE = './vendor/hands/';
+  const video = $('cam');
+  let tracking = false, mpHands = null, camStream = null, camBusy = false, lastSend = 0, lastCamHand = -1e9, handsSeen = 0, modelReady = false;
+  const handStatusEl = $('handStatus');
+  function setHandStatus(msg, isErr) { handStatusEl.textContent = msg; handStatusEl.classList.toggle('err', !!isErr); }
+
+  function onHandResults(res) {
+    const now = performance.now();
+    const lms = (res && res.multiHandLandmarks) || [];
+    const ext = U.u_extent.value;
+    const det = lms.slice(0, 2).map(lm => {
+      let cx = 0, cy = 0; [0, 5, 9, 13, 17].forEach(i => { cx += lm[i].x; cy += lm[i].y; }); cx /= 5; cy /= 5;
+      const palm = Math.hypot(lm[9].x - lm[0].x, lm[9].y - lm[0].y) + 1e-4;
+      let tip = 0; [4, 8, 12, 16, 20].forEach(i => { tip += Math.hypot(lm[i].x - lm[0].x, lm[i].y - lm[0].y); }); tip /= 5;
+      return { ux: (cx - 0.5) * ext.x, uy: (0.5 - cy) * ext.y, open: clamp((tip / palm - 1.0) / 0.9, 0, 1) };
+    });
+    handsSeen = det.length;
+    if (!det.length) return;
+    lastCamHand = now;
+    const feed = (id, d) => touchNode(id, d.ux, d.uy, now, 'hand', 0.6 + 0.4 * d.open);
+    if (det.length === 2) { det.sort((a, b) => a.ux - b.ux); feed('h0', det[0]); feed('h1', det[1]); }
+    else {
+      const d = det[0], dist = id => { const n = nodes.get(id); return n && n.active ? Math.hypot(n.tx - d.ux, n.ty - d.uy) : 1e9; };
+      feed(dist('h1') < dist('h0') ? 'h1' : 'h0', d);
+    }
+  }
+  function loadScript(src) {
+    return new Promise((res, rej) => {
+      const s = document.createElement('script'); s.src = src; s.crossOrigin = 'anonymous';
+      s.onload = res; s.onerror = () => rej(new Error('load failed')); document.head.appendChild(s);
+    });
+  }
+  async function startTracking() {
+    if (tracking) return;
+    tracking = true; updateHandUI();
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      tracking = false; updateHandUI(); setHandStatus('camera needs https:// or localhost', true); return;
+    }
+    setHandStatus('starting camera…');
+    try {
+      camStream = await navigator.mediaDevices.getUserMedia({
+        video: { width: { ideal: 640 }, height: { ideal: 480 }, facingMode: 'user' }, audio: false });
+    } catch (e) {
+      const n = e && e.name;
+      tracking = false; updateHandUI();
+      setHandStatus(n === 'NotAllowedError' ? (inFrame ? 'camera blocked by preview frame' : 'camera permission denied')
+        : n === 'NotFoundError' ? 'no camera found' : n === 'NotReadableError' ? 'camera busy' : 'camera error', true);
+      return;
+    }
+    if (!tracking) { camStream.getTracks().forEach(t => t.stop()); camStream = null; return; }
+    video.srcObject = camStream;
+    try { await video.play(); } catch (e) {}
+    if (!mpHands) {
+      setHandStatus('loading hand model…');
+      try { if (!window.Hands) await loadScript(MP_BASE + 'hands.js'); }
+      catch (e) { setHandStatus('hand model unavailable (needs internet)', true); stopTracking(true); return; }
+      mpHands = new window.Hands({ locateFile: f => MP_BASE + f });
+      mpHands.setOptions({ maxNumHands: 2, modelComplexity: 0, minDetectionConfidence: 0.6, minTrackingConfidence: 0.5, selfieMode: true });
+      mpHands.onResults(onHandResults);
+    }
+    if (!tracking) return;
+    setHandStatus('warming up model…');
+    requestAnimationFrame(camTick);
+  }
+  function stopTracking(keepMsg) {
+    tracking = false;
+    if (camStream) { camStream.getTracks().forEach(t => t.stop()); camStream = null; }
+    video.srcObject = null;
+    handsSeen = 0;
+    ['h0', 'h1'].forEach(releaseNode);
+    updateHandUI();
+    if (!keepMsg) setHandStatus('camera off · touch / mouse active');
+  }
+  async function camTick(now) {
+    if (!tracking) return;
+    requestAnimationFrame(camTick);
+    if (camBusy || !mpHands || video.readyState < 2 || now - lastSend < 33) return;
+    camBusy = true; lastSend = now;
+    try { await mpHands.send({ image: video }); modelReady = true; } catch (e) { /* a dropped frame is harmless */ }
+    camBusy = false;
+  }
+  function updateHandUI() {
+    $('bHand').classList.toggle('on', tracking);
+    $('bHand').textContent = tracking ? 'On' : 'Off';
+  }
+
+  /* =================================================================== *
+   *  HUD (cockpit) + MINI HISTOGRAM (experience)
+   * =================================================================== */
+  const hud = $('hud'), hx = hud.getContext('2d');
+  const WINDOW_SEC = 6, SPEC_POINTS = 160;
+  let HW = 0, HH = 0, envH = null, headF = 0;
+  const spec = new Float32Array(SPEC_POINTS);
+
+  function resizeHUD() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const w = Math.max(50, Math.floor(hud.clientWidth * dpr)), h = Math.max(50, Math.floor(hud.clientHeight * dpr));
+    if (w === HW && h === HH) return;
+    HW = hud.width = w; HH = hud.height = h;
+    envH = new Float32Array(HW); headF = 0;
+  }
+  function logBand(i, n, fLo, fHi) {
+    if (!live) return 0;
+    const binHz = audioCtx.sampleRate / FFT;
+    const f0 = fLo * Math.pow(fHi / fLo, i / n), f1 = fLo * Math.pow(fHi / fLo, (i + 1) / n);
+    const a = clamp(Math.floor(f0 / binHz), 1, freqB.length - 1), b = clamp(Math.ceil(f1 / binHz), a, freqB.length - 1);
+    let m = 0; for (let k = a; k <= b; k++) if (freqB[k] > m) m = freqB[k];
+    return m / 255;
+  }
+  function drawHUD(dt) {
+    resizeHUD();
+    if (!envH) return;
+    hx.fillStyle = '#000'; hx.fillRect(0, 0, HW, HH);
+    hx.strokeStyle = 'rgba(255,255,255,0.05)'; hx.lineWidth = 1;
+    hx.beginPath();
+    for (let i = 1; i < 4; i++) { const y = Math.round(HH * i / 4) + .5; hx.moveTo(0, y); hx.lineTo(HW, y); }
+    hx.stroke();
+
+    for (let i = 0; i < SPEC_POINTS; i++) spec[i] = logBand(i, SPEC_POINTS, 20, 16000);
+    const base = HH - 4, top = HH * 0.14, span = base - top;
+    const sx = i => (i / (SPEC_POINTS - 1)) * HW, sy = i => base - spec[i] * span;
+    const curve = () => {
+      for (let i = 0; i < SPEC_POINTS - 1; i++) hx.quadraticCurveTo(sx(i), sy(i), (sx(i) + sx(i + 1)) / 2, (sy(i) + sy(i + 1)) / 2);
+    };
+    const grad = hx.createLinearGradient(0, top, 0, base);
+    grad.addColorStop(0, 'rgba(200,200,200,0.36)'); grad.addColorStop(1, 'rgba(120,120,120,0.05)');
+    hx.beginPath(); hx.moveTo(0, base); hx.lineTo(0, sy(0)); curve();
+    hx.lineTo(HW, sy(SPEC_POINTS - 1)); hx.lineTo(HW, base); hx.closePath();
+    hx.fillStyle = grad; hx.fill();
+    hx.strokeStyle = 'rgba(220,220,220,0.45)'; hx.lineWidth = Math.max(1, HH / 180);
+    hx.beginPath(); hx.moveTo(0, sy(0)); curve(); hx.stroke();
+
+    const prev = Math.floor(headF);
+    headF = (headF + dt * HW / WINDOW_SEC) % HW;
+    const head = Math.floor(headF);
+    let x = prev, guard = 0;
+    while (x !== head && guard++ < HW) { x = (x + 1) % HW; envH[x] = envVal; }
+
+    hx.strokeStyle = GREEN; hx.lineWidth = Math.max(1.5, HH / 110); hx.lineJoin = 'round';
+    const gap = Math.max(4, Math.floor(HW * 0.012));
+    const ey = i => HH - 6 - envH[i] * (HH - 16);
+    const seg = (a, b) => { if (b <= a) return; hx.beginPath(); hx.moveTo(a, ey(a)); for (let i = a + 1; i <= b; i++) hx.lineTo(i, ey(i)); hx.stroke(); };
+    seg(0, head); seg(Math.min(HW - 1, head + gap), HW - 1);
+
+    hx.fillStyle = 'rgba(255,255,255,0.08)'; hx.fillRect(head - 10, 0, 10, HH);
+    hx.fillStyle = '#fff'; hx.fillRect(head, 0, Math.max(1, HW / 1000), HH);
+    hx.fillStyle = GREEN; hx.beginPath(); hx.arc(head, ey(head), Math.max(2.5, HH / 60), 0, Math.PI * 2); hx.fill();
+  }
+
+  const miniC = $('miniC'), mx = miniC.getContext('2d');
+  const MINI_BARS = 28, miniV = new Float32Array(MINI_BARS);
+  let miniPeak = 0;
+  function drawMini(dt) {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const W = Math.floor(miniC.clientWidth * dpr), H = Math.floor(miniC.clientHeight * dpr);
+    if (W < 10 || H < 10) return;
+    if (miniC.width !== W || miniC.height !== H) { miniC.width = W; miniC.height = H; }
+    mx.clearRect(0, 0, W, H);
+    const meterW = Math.round(5 * dpr), gapW = Math.round(6 * dpr);
+    const barsW = W - meterW - gapW, bw = barsW / MINI_BARS;
+    mx.fillStyle = 'rgba(255,255,255,0.62)';
+    for (let i = 0; i < MINI_BARS; i++) {
+      miniV[i] = ease(miniV[i], logBand(i, MINI_BARS, 40, 16000), dt, 18, 5);
+      const bh = Math.max(dpr, miniV[i] * (H - dpr));
+      mx.fillRect(i * bw + bw * 0.15, H - bh, bw * 0.7, bh);
+    }
+    mx.fillStyle = 'rgba(255,255,255,0.12)'; mx.fillRect(0, H - dpr, barsW, dpr);
+    miniPeak = envVal > miniPeak ? envVal : miniPeak - dt * 0.25;
+    const mxX = W - meterW;
+    mx.fillStyle = 'rgba(255,255,255,0.12)'; mx.fillRect(mxX, 0, meterW, H);
+    mx.fillStyle = 'rgba(255,255,255,0.85)'; mx.fillRect(mxX, H - envVal * H, meterW, envVal * H);
+    mx.fillStyle = GREEN; mx.fillRect(mxX, H - Math.max(0, miniPeak) * H - dpr, meterW, Math.max(1, dpr));
+  }
+
+  /* =================================================================== *
+   *  UI / MODES / PRESETS
+   * =================================================================== */
+  let activePreset = null;
+  function markPreset(name) { activePreset = name; document.querySelectorAll('#presets button').forEach(b => b.classList.toggle('on', b.dataset.p === name)); }
+  function applyPreset(name) {
+    const p = PRESETS[name]; if (!p) return;
+    Object.keys(p.sl).forEach(k => { $(SL[k].id).value = p.sl[k]; readSlider(k); });
+    Object.assign(ST, p.st);
+    if (analyser) analyser.smoothingTimeConstant = P.smooth;
+    markPreset(name);
+  }
+  Object.keys(SL).forEach(k => $(SL[k].id).addEventListener('input', () => {
+    readSlider(k);
+    if (k === 'gain' && micGain) micGain.gain.setTargetAtTime(P.gain, audioCtx.currentTime, 0.05);
+    if (k === 'smooth' && analyser) analyser.smoothingTimeConstant = P.smooth;
+    if (k !== 'gain' && k !== 'sens' && activePreset) { $('presets').querySelector('.on')?.classList.remove('on'); activePreset = null; }  // style is kept, only the highlight goes
+  }));
+  document.querySelectorAll('#presets button').forEach(b => b.addEventListener('click', () => applyPreset(b.dataset.p)));
+
+  $('bMic').addEventListener('click', startMic);
+  $('bDemo').addEventListener('click', startDemo);
+  $('audio-file').addEventListener('change', e => { const f = e.target.files && e.target.files[0]; if (f) startFile(f); e.target.value = ''; });
+  $('bHand').addEventListener('click', () => tracking ? stopTracking() : startTracking());
+
+  function setMode(m) {
+    mode = m;
+    document.body.classList.toggle('exp', m === 'exp');
+    const d = document, el = d.documentElement;
+    try {
+      if (m === 'exp' && !(d.fullscreenElement || d.webkitFullscreenElement)) {
+        const p = (el.requestFullscreen || el.webkitRequestFullscreen || (() => {})).call(el);
+        if (p && p.catch) p.catch(() => {});
+      } else if (m === 'cockpit' && (d.fullscreenElement || d.webkitFullscreenElement)) {
+        const p = (d.exitFullscreen || d.webkitExitFullscreen || (() => {})).call(d);
+        if (p && p.catch) p.catch(() => {});
+      }
+    } catch (e) {}
+  }
+  $('bMode').addEventListener('click', () => setMode(mode === 'exp' ? 'cockpit' : 'exp'));
+  window.addEventListener('keydown', e => {
+    if (e.target && e.target.tagName === 'INPUT' && e.target.type !== 'range') return;
+    const k = e.key;
+    if (k === 'e' || k === 'E') setMode(mode === 'exp' ? 'cockpit' : 'exp');
+    else if ((k === 'Escape' || k === 'c' || k === 'C') && mode === 'exp') setMode('cockpit');
+    else if (k === 'x' || k === 'X') nodes.forEach(n => { if (n.pinned) { n.pinned = false; n.active = false; } });
+  });
+
+  function updateUI() {
+    $('bMic').classList.toggle('on', source === 'mic');
+    $('bDemo').classList.toggle('on', source === 'demo');
+    $('bFile').classList.toggle('on', source === 'file');
+    $('synthCtl').classList.toggle('open', source === 'demo');
+    $('liveDot').classList.toggle('on', source !== 'idle');
+    $('intro').classList.toggle('gone', source !== 'idle');
+    refreshStatus(true);
+  }
+  function refreshStatus(force) {
+    if (statusEl.classList.contains('err') && !force) return;
+    const syn = nodes.size ? ' · synapses ' + nodes.size + (bridges.size ? ' / bridges ' + [...bridges.values()].filter(b => b.b > 0.5).length : '') : '';
+    if (source === 'idle') { setStatus((inFrame ? 'idle · preview frame detected: open the file directly in a browser for mic and camera' : 'idle') + syn); return; }
+    if (audioCtx && audioCtx.state !== 'running') { setStatus('audio suspended — click anywhere to resume', true); return; }
+    const label = source === 'mic' ? 'mic live · gain ' + P.gain.toFixed(1) + '× · agc ' + agcVal.toFixed(1) + '×'
+                : source === 'file' ? 'file · ' + fileName : 'generative synth';
+    setStatus(label + ' · input ' + (isFinite(inputDb) ? inputDb.toFixed(0) + ' dBFS' : '—') + syn);
+  }
+
+  window.addEventListener('resize', resizeGL);
+
+  /* =================================================================== *
+   *  LOOP
+   * =================================================================== */
+  let last = performance.now(), t0 = last, frames = 0, slow = 0, fast = 0, synDirty = true;
+  function frame(now) {
+    requestAnimationFrame(frame);
+    const dt = Math.min(0.05, (now - last) / 1000); last = now;
+    const time = (now - t0) / 1000;
+
+    frames++;
+    if (dt > 1 / 45) slow++; else if (dt < 1 / 57) fast++;
+    if (frames % 90 === 0) {
+      if (slow > 50) {
+        if (renderScale > 0.55) renderScale = Math.max(0.55, renderScale - 0.1);
+        else if (pCount > PMAX * 0.3) { pCount = Math.floor(pCount * 0.8); pGeo.setDrawRange(0, pCount); }
+      } else if (fast > 85) {
+        if (pCount < PMAX) { pCount = Math.min(PMAX, Math.floor(pCount * 1.15)); pGeo.setDrawRange(0, pCount); }
+        else if (renderScale < 1) renderScale = Math.min(1, renderScale + 0.05);
+      }
+      slow = fast = 0;
+    }
+    if (frames % 15 === 0 && mode === 'cockpit') refreshStatus(false);
+
+    E.ms    = ease(E.ms, P.morph, dt, 1.5, 1.5);
+    E.turb  = ease(E.turb, P.turb, dt, 1.5, 1.5);
+    E.zoom  = ease(E.zoom, densZoom(P.dens), dt, 1.2, 1.2);
+    E.cells = ease(E.cells, densCells(P.dens), dt, 1.2, 1.2);
+    E.sens  = ease(E.sens, P.sens, dt, 3, 3);
+    for (const k in ES) ES[k] = ease(ES[k], ST[k], dt, 1.1, 1.1);   // presets morph into each other
+
+    analyse(dt, now);
+    updateSynapses(dt, now);
+    const synCount = buildSynapseGeometry(time);
+
+    const energy = live ? clamp(0.55 * S.amp + 0.25 * S.bass + 0.2 * clamp(onsetRate / 3, 0, 1), 0, 1) : 0;
+    const blendT = clamp(P.blend + 0.5 * energy, 0, 1);
+    E.blend = ease(E.blend, blendT, dt, 0.7, 0.3);
+
+    resizeGL();
+    U.u_time.value = time;
+    U.u_clock.value = clock;
+    U.u_morph.value = morph;
+    U.u_flow.value = flow;
+    U.u_bass.value = S.bass;
+    U.u_mid.value = S.mid;
+    U.u_high.value = S.high;
+    U.u_amp.value = S.amp;
+    U.u_blend.value = E.blend;
+    U.u_zoom.value = E.zoom;
+    U.u_turb.value = E.turb;
+    U.u_cells.value = E.cells;
+    U.u_wCaus.value = ES.caus; U.u_wWeb.value = ES.web; U.u_wCell.value = ES.cell; U.u_wBody.value = ES.body;
+    U.u_micro.value = ES.micro; U.u_fluid.value = ES.fluid; U.u_jitter.value = ES.jitter; U.u_quantum.value = ES.quantum;
+    U.u_density.value = 0.25 + 0.75 * E.blend;
+    U.u_pgain.value = 0.5 * Math.sqrt(PMAX / pCount);
+    // pass 1: the synapse network, beneath the surface (offscreen)
+    if (synCount > 0 || synDirty) {
+      renderer.setRenderTarget(synRT); renderer.setClearColor(0x000000, 0); renderer.clear();
+      if (synCount > 0) renderer.render(synScene, camera);
+      renderer.setRenderTarget(null); renderer.setClearColor(0x000000, 1);
+      synDirty = synCount > 0;
+    }
+    // pass 2: the fluid surface (samples & refracts pass 1 where the vortex opens it) + particles
+    renderer.render(scene, camera);
+
+    if (mode === 'cockpit') {
+      drawHUD(dt);
+      $('mIn').style.width = (source === 'mic' ? envVal * 100 : 0) + '%';
+    } else {
+      drawMini(dt);
+    }
+  }
+  updateUI(); updateHandUI(); resizeGL();
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
